@@ -550,6 +550,8 @@ export default function PerformanceTab({ monthPeriod, limpiadores, monthlyScores
         };
       });
 
+      const cleanerChanged = !!editingReview && selectedCleaner.id !== editingReview.cleaner_id;
+
       if (editingReview) {
         await base44.entities.PerformanceReview.update(editingReview.id, {
           review_date: reviewDate,
@@ -560,6 +562,10 @@ export default function PerformanceTab({ monthPeriod, limpiadores, monthlyScores
           general_notes: generalNotes,
           supervision_id: selectedSupervisionId || null,
           supervision_data: supervisionSnapshot,
+          ...(cleanerChanged ? {
+            cleaner_id: selectedCleaner.id,
+            cleaner_name: selectedCleaner.invoice_name || selectedCleaner.full_name,
+          } : {}),
         });
       } else {
         await base44.entities.PerformanceReview.create({
@@ -596,9 +602,18 @@ export default function PerformanceTab({ monthPeriod, limpiadores, monthlyScores
 
       // Reload reviews to get updated list, then recalculate average
       const updatedReviews = await base44.entities.PerformanceReview.filter({ month_period: monthPeriod });
-      const cleanerReviews = updatedReviews.filter(r => r.cleaner_id === selectedCleaner.id);
-      const monthlyScore = monthlyScores.find(s => s.cleaner_id === selectedCleaner.id);
-      await applyAveragePerformanceScore(selectedCleaner.id, cleanerReviews, monthlyScore);
+
+      if (cleanerChanged) {
+        // El limpiador anterior pierde esos puntos y el nuevo los recibe
+        await base44.functions.invoke("recalculatePerformanceScore", {
+          cleaner_ids: [editingReview.cleaner_id, selectedCleaner.id].filter(Boolean),
+          month_period: editingReview.month_period || monthPeriod,
+        });
+      } else {
+        const cleanerReviews = updatedReviews.filter(r => r.cleaner_id === selectedCleaner.id);
+        const monthlyScore = monthlyScores.find(s => s.cleaner_id === selectedCleaner.id);
+        await applyAveragePerformanceScore(selectedCleaner.id, cleanerReviews, monthlyScore);
+      }
 
       setShowDialog(false);
       setEditingReview(null);
