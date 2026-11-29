@@ -20,6 +20,7 @@ export default function ReviewEditDialog({ review, limpiadores = [], clients = [
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [savedOk, setSavedOk] = useState(false);
 
   useEffect(() => {
     if (!open || !review) return;
@@ -27,6 +28,7 @@ export default function ReviewEditDialog({ review, limpiadores = [], clients = [
     setClientId(review.client_id || "");
     setReason("");
     setError("");
+    setSavedOk(false);
     setEditedBy("");
     setEditedById("");
     base44.auth.me()
@@ -52,6 +54,7 @@ export default function ReviewEditDialog({ review, limpiadores = [], clients = [
   }
 
   const handleSave = async () => {
+    if (savedOk) { onClose(); return; }
     if (!canSave) return;
     setSaving(true);
     setError("");
@@ -92,7 +95,31 @@ export default function ReviewEditDialog({ review, limpiadores = [], clients = [
       }
 
       await base44.entities.PerformanceReview.update(review.id, payload);
-      onSaved?.({ ...review, ...payload });
+      const updated = { ...review, ...payload };
+
+      // Si cambió el limpiador, el puntaje del mes se recalcula para el anterior y el nuevo
+      let scoreError = null;
+      if (cleanerChanged) {
+        const monthPeriod = review.month_period || (review.review_date || "").slice(0, 7);
+        try {
+          const res = await base44.functions.invoke("recalculatePerformanceScore", {
+            cleaner_ids: [review.cleaner_id, cleanerId].filter(Boolean),
+            month_period: monthPeriod,
+          });
+          if (res?.data?.error) scoreError = res.data.error;
+        } catch (err) {
+          scoreError = err?.message || "error";
+        }
+      }
+
+      onSaved?.(updated);
+
+      if (scoreError) {
+        setSavedOk(true);
+        setError(`La corrección se guardó, pero no se pudo recalcular el puntaje: ${scoreError}`);
+        return;
+      }
+
       onClose();
     } catch (e) {
       setError(e?.message || "No se pudo guardar la corrección.");
@@ -132,6 +159,12 @@ export default function ReviewEditDialog({ review, limpiadores = [], clients = [
               </SelectContent>
             </Select>
           </div>
+
+          {cleanerChanged && (
+            <p className="text-xs text-blue-700 bg-blue-50 rounded-lg p-2">
+              Al cambiar el limpiador se recalcula el puntaje del mes de ambos limpiadores.
+            </p>
+          )}
 
           <div>
             <Label className="text-xs mb-1 block">Cliente / Casa</Label>
@@ -177,8 +210,8 @@ export default function ReviewEditDialog({ review, limpiadores = [], clients = [
 
           <div className="flex justify-end gap-2 pt-1">
             <Button variant="outline" size="sm" onClick={onClose} disabled={saving}>Cancelar</Button>
-            <Button size="sm" onClick={handleSave} disabled={!canSave}>
-              {saving ? "Guardando..." : "Guardar corrección"}
+            <Button size="sm" onClick={handleSave} disabled={!canSave && !savedOk}>
+              {saving ? "Guardando..." : savedOk ? "Cerrar" : "Guardar corrección"}
             </Button>
           </div>
         </div>

@@ -380,7 +380,7 @@ function VehicleDetailDialog({ record, open, onClose }) {
 
 // ── MAIN COMPONENT ────────────────────────────────────────────────────────────
 
-export default function PerformanceReportsTab({ limpiadores, monthPeriod }) {
+export default function PerformanceReportsTab({ limpiadores, monthPeriod, onScoreChanged }) {
   const [loading, setLoading] = useState(true);
   const [allPerformance, setAllPerformance] = useState([]);
   const [allPunctuality, setAllPunctuality] = useState([]);
@@ -1016,7 +1016,7 @@ export default function PerformanceReportsTab({ limpiadores, monthPeriod }) {
         clients={allClients}
         open={!!editTarget}
         onClose={() => setEditTarget(null)}
-        onSaved={(updated) => { setOpenReview(updated); loadAll(); }}
+        onSaved={(updated) => { setOpenReview(updated); loadAll(); onScoreChanged?.(); }}
       />
       <PunctualityDetailDialog record={openPunct} open={!!openPunct} onClose={() => setOpenPunct(null)} />
       <FeedbackDetailDialog feedback={openFeedback} open={!!openFeedback} onClose={() => setOpenFeedback(null)} />

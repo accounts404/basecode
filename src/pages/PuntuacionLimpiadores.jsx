@@ -461,7 +461,7 @@ export default function PuntuacionLimpiadoresPage() {
                     <ClientFeedbackTab monthPeriod={selectedMonth} limpiadores={limpiadores} monthlyScores={monthlyScores} user={user} onScoreApplied={loadMonthlyScores} />
                 </TabsContent>
                 <TabsContent value="reports" className="mt-4">
-                    <PerformanceReportsTab limpiadores={limpiadores} monthPeriod={selectedMonth} />
+                    <PerformanceReportsTab limpiadores={limpiadores} monthPeriod={selectedMonth} onScoreChanged={loadMonthlyScores} />
                 </TabsContent>
             </Tabs>
 
