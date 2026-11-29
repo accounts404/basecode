@@ -13,13 +13,14 @@ import { cn } from "@/lib/utils";
 import {
   BarChart2, TrendingUp, User, Home, Calendar, Filter, X, Star, AlertCircle,
   CheckCircle2, Clock, Car, MessageSquare, ClipboardList, ChevronDown, ChevronRight,
-  ArrowLeft, ExternalLink, ThumbsDown, ThumbsUp, Minus, Eye, Check, Shield
+  ArrowLeft, ExternalLink, ThumbsDown, ThumbsUp, Minus, Eye, Check, Shield, Pencil
 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Legend } from "recharts";
 import SimplePagination from "@/components/ui/simple-pagination";
 import SupervisionReportsTab from "@/components/scoring/SupervisionReportsTab";
+import ReviewEditDialog from "@/components/scoring/ReviewEditDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -55,7 +56,7 @@ function safeDate(d) {
 const PAGE_SIZE = 15;
 
 // ── PerformanceReview detail dialog ──────────────────────────────────────────
-function ReviewDetailDialog({ review, open, onClose }) {
+function ReviewDetailDialog({ review, open, onClose, onEdit }) {
   if (!review) return null;
   const includedAreas = (review.area_scores || []).filter(a => a.included !== false);
   const excludedAreas = (review.area_scores || []).filter(a => a.included === false);
@@ -64,10 +65,15 @@ function ReviewDetailDialog({ review, open, onClose }) {
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+          <DialogTitle className="flex items-center gap-2 pr-8">
             <ClipboardList className="w-5 h-5 text-blue-600" />
             Evaluación — {review.cleaner_name}
           </DialogTitle>
+          <div className="flex justify-end">
+            <Button variant="outline" size="sm" onClick={onEdit} className="h-7 text-xs gap-1">
+              <Pencil className="w-3.5 h-3.5" /> Corregir limpiador / cliente
+            </Button>
+          </div>
         </DialogHeader>
         <div className="space-y-4">
           {/* Meta info */}
@@ -182,6 +188,32 @@ function ReviewDetailDialog({ review, open, onClose }) {
             <div className="flex items-center gap-2 text-sm">
               <span className="text-slate-500">Impacto en ranking:</span>
               <PointsBadge points={review.points_impact} />
+            </div>
+          )}
+
+          {/* Historial de correcciones: quién, cuándo y por qué */}
+          {review.edit_log?.length > 0 && (
+            <div className="border border-amber-200 bg-amber-50 rounded-xl p-3 space-y-2">
+              <p className="text-xs font-semibold text-amber-800 flex items-center gap-1">
+                <Pencil className="w-3.5 h-3.5" /> Modificaciones ({review.edit_log.length})
+              </p>
+              {review.edit_log.map((e, i) => (
+                <div key={i} className="bg-white rounded-lg p-2.5 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-700">{e.by_name || "—"}</span>
+                    <span className="text-slate-400">
+                      {e.at ? format(new Date(e.at), "d MMM yyyy, HH:mm", { locale: es }) : "—"}
+                    </span>
+                  </div>
+                  {(e.changes || []).map((c, j) => (
+                    <p key={j} className="text-slate-600">
+                      <span className="font-medium">{c.field}:</span> {c.from || "—"} →{" "}
+                      <span className="font-medium text-blue-700">{c.to || "—"}</span>
+                    </p>
+                  ))}
+                  <p className="text-amber-800"><span className="font-medium">Motivo:</span> {e.reason}</p>
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -374,6 +406,7 @@ export default function PerformanceReportsTab({ limpiadores, monthPeriod }) {
 
   // Detail dialogs
   const [openReview, setOpenReview] = useState(null);
+  const [editTarget, setEditTarget] = useState(null);
   const [openPunct, setOpenPunct] = useState(null);
   const [openFeedback, setOpenFeedback] = useState(null);
   const [openVehicle, setOpenVehicle] = useState(null);
@@ -739,7 +772,16 @@ export default function PerformanceReportsTab({ limpiadores, monthPeriod }) {
                             onClick={() => setOpenReview(r)}>
                             <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{safeDate(r.review_date)}</td>
                             {selectedCleanerId === "all" && <td className="px-4 py-3 font-medium text-slate-800">{r.cleaner_name}</td>}
-                            <td className="px-4 py-3 text-slate-600">{r.client_name || <span className="text-slate-300 italic">Sin cliente</span>}</td>
+                            <td className="px-4 py-3 text-slate-600">
+                              <div className="flex items-center gap-1.5">
+                                {r.client_name || <span className="text-slate-300 italic">Sin cliente</span>}
+                                {r.edit_log?.length > 0 && (
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700 bg-amber-100 rounded px-1.5 py-0.5">
+                                    <Pencil className="w-2.5 h-2.5" /> Editada
+                                  </span>
+                                )}
+                              </div>
+                            </td>
                             <td className="px-4 py-3 text-center"><ScoreBadge score={r.overall_score || 0} /></td>
                             <td className="px-4 py-3 text-center"><PointsBadge points={r.points_impact} /></td>
                             <td className="px-4 py-3 text-slate-500 text-xs">{r.reviewed_by_admin_name}</td>
@@ -962,7 +1004,20 @@ export default function PerformanceReportsTab({ limpiadores, monthPeriod }) {
       </Tabs>
 
       {/* Detail Dialogs */}
-      <ReviewDetailDialog review={openReview} open={!!openReview} onClose={() => setOpenReview(null)} />
+      <ReviewDetailDialog
+        review={openReview}
+        open={!!openReview}
+        onClose={() => setOpenReview(null)}
+        onEdit={() => setEditTarget(openReview)}
+      />
+      <ReviewEditDialog
+        review={editTarget}
+        limpiadores={limpiadores}
+        clients={allClients}
+        open={!!editTarget}
+        onClose={() => setEditTarget(null)}
+        onSaved={(updated) => { setOpenReview(updated); loadAll(); }}
+      />
       <PunctualityDetailDialog record={openPunct} open={!!openPunct} onClose={() => setOpenPunct(null)} />
       <FeedbackDetailDialog feedback={openFeedback} open={!!openFeedback} onClose={() => setOpenFeedback(null)} />
       <VehicleDetailDialog record={openVehicle} open={!!openVehicle} onClose={() => setOpenVehicle(null)} />

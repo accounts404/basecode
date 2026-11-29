@@ -183,6 +183,54 @@
           }
         }
       }
+    },
+    "edit_log": {
+      "type": "array",
+      "description": "Registro de solo-agregar con las correcciones hechas a la evaluaci\u00f3n (qui\u00e9n, cu\u00e1ndo, qu\u00e9 cambi\u00f3 y por qu\u00e9)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by_id": {
+            "type": "string"
+          },
+          "by_name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "last_edited_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha y hora de la \u00faltima correcci\u00f3n"
+    },
+    "last_edited_by_name": {
+      "type": "string",
+      "description": "Nombre de quien hizo la \u00faltima correcci\u00f3n"
     }
   },
   "required": [
