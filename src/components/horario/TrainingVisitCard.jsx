@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { UploadPrivateFile, CreateFileSignedUrl } from "@/integrations/Core";
 import SupervisionClientInfo from "./SupervisionClientInfo";
+import VisitReportButton from "./VisitReportButton";
 import { TRAINING_AREAS } from "./trainingHelpers";
 
 const visitStatusConfig = {
@@ -38,6 +39,10 @@ export default function TrainingVisitCard({
   canEdit,
   isAdmin,
   blockCompleted,
+  serviceDate,
+  blockId,
+  reporterId,
+  reporterName,
   onAction,
   onLocalPatch,
 }) {
@@ -234,7 +239,7 @@ export default function TrainingVisitCard({
 
         {/* Acciones de visita */}
         {canEdit && visit.visit_status !== "completed" && visit.visit_status !== "skipped" && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {visit.visit_status === "pending" && (
               <Button size="sm" variant="outline" onClick={() => run("start_visit")} disabled={saving}>
                 <Play className="w-3.5 h-3.5 mr-1" /> Iniciar
@@ -248,12 +253,36 @@ export default function TrainingVisitCard({
             <Button size="sm" variant="ghost" onClick={() => run("skip_visit")} disabled={saving} className="text-amber-600">
               <SkipForward className="w-3.5 h-3.5 mr-1" /> Omitir
             </Button>
+            <VisitReportButton
+              clientId={visit.client_id}
+              clientName={visit.client_name}
+              serviceDate={serviceDate}
+              sourceType="training"
+              sourceId={blockId}
+              reporterId={reporterId}
+              reporterName={reporterName}
+              contextLabel="Entrenamiento"
+            />
           </div>
         )}
         {canEdit && visit.visit_status === "skipped" && (
           <Button size="sm" variant="ghost" onClick={() => run("reopen_visit")} disabled={saving} className="text-slate-600">
             Reabrir visita
           </Button>
+        )}
+        {canEdit && visit.visit_status === "completed" && (
+          <div className="flex flex-wrap gap-2">
+            <VisitReportButton
+              clientId={visit.client_id}
+              clientName={visit.client_name}
+              serviceDate={serviceDate}
+              sourceType="training"
+              sourceId={blockId}
+              reporterId={reporterId}
+              reporterName={reporterName}
+              contextLabel="Entrenamiento"
+            />
+          </div>
         )}
 
         {/* Notas del entrenador: cómo le fue con el aprendiz */}

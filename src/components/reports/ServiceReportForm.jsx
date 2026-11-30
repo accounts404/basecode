@@ -17,10 +17,14 @@ const priorityConfig = {
 
 export default function ServiceReportForm({ 
     scheduleId, 
+    clientId,
     clientName, 
     serviceDate, 
     cleanerId, 
     cleanerName, 
+    sourceType = "service",
+    sourceId,
+    contextLabel,
     onSuccess, 
     onCancel 
 }) {
@@ -43,7 +47,10 @@ export default function ServiceReportForm({
 
         try {
             const reportData = {
-                schedule_id: scheduleId,
+                schedule_id: scheduleId || null,
+                client_id: clientId || null,
+                source_type: sourceType,
+                source_id: sourceId || scheduleId || null,
                 cleaner_id: cleanerId,
                 cleaner_name: cleanerName,
                 client_name: clientName,
@@ -88,6 +95,9 @@ export default function ServiceReportForm({
                 <div className="space-y-1 text-sm">
                     <p className="text-blue-800"><strong>Cliente:</strong> {clientName}</p>
                     <p className="text-blue-800"><strong>Fecha:</strong> {serviceDate}</p>
+                    {contextLabel && (
+                        <p className="text-blue-800"><strong>Origen:</strong> {contextLabel}</p>
+                    )}
                 </div>
             </div>
 

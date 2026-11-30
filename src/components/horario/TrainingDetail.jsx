@@ -261,6 +261,10 @@ export default function TrainingDetail({ training, currentUser, users = [], onUp
             canEdit={canEdit}
             isAdmin={isAdmin}
             blockCompleted={blockCompleted}
+            serviceDate={trainingDate}
+            blockId={local?.id}
+            reporterId={currentUser?.id}
+            reporterName={currentUser?.full_name}
             onAction={handleAction}
             onLocalPatch={handleLocalPatch}
           />

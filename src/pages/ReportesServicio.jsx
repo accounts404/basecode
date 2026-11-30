@@ -249,6 +249,12 @@ export default function ReportesServicioPage() {
                                         <Badge className={statusConfig[report.status]?.color}>
                                             {statusConfig[report.status]?.label}
                                         </Badge>
+                                        {report.source_type === "supervision" && (
+                                            <Badge className="bg-indigo-100 text-indigo-700">Supervisión</Badge>
+                                        )}
+                                        {report.source_type === "training" && (
+                                            <Badge className="bg-teal-100 text-teal-700">Entrenamiento</Badge>
+                                        )}
                                     </div>
                                     
                                     <div className="text-sm text-slate-600 mb-3 space-y-1">

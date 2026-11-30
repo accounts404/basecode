@@ -18,6 +18,7 @@ import { es } from "date-fns/locale";
 import { UploadPrivateFile, CreateFileSignedUrl } from "@/integrations/Core";
 import SupervisionClientInfo from "./SupervisionClientInfo";
 import ClientSupervisionHistory from "./ClientSupervisionHistory";
+import VisitReportButton from "./VisitReportButton";
 import { computeSupervisionWorkEntryFields } from "./supervisionHelpers";
 
 const parseISOAsUTC = (iso) => {
@@ -689,7 +690,7 @@ export default function SupervisionDetail({ supervision, currentUser, users = []
 
                 {/* Acciones de visita */}
                 {canEdit && visit.visit_status !== "completed" && visit.visit_status !== "skipped" && (
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {visit.visit_status === "pending" && (
                       <Button size="sm" variant="outline" onClick={() => handleStartVisit(index)} disabled={savingVisitId === index}>
                         <Play className="w-3.5 h-3.5 mr-1" /> Iniciar visita
@@ -703,12 +704,36 @@ export default function SupervisionDetail({ supervision, currentUser, users = []
                     <Button size="sm" variant="ghost" onClick={() => handleSkipVisit(index)} disabled={savingVisitId === index} className="text-amber-600">
                       <SkipForward className="w-3.5 h-3.5 mr-1" /> Omitir
                     </Button>
+                    <VisitReportButton
+                      clientId={visit.client_id}
+                      clientName={visit.client_name}
+                      serviceDate={localSupervision?.date}
+                      sourceType="supervision"
+                      sourceId={localSupervision?.id}
+                      reporterId={currentUser?.id}
+                      reporterName={currentUser?.full_name}
+                      contextLabel="Supervisión"
+                    />
                   </div>
                 )}
                 {canEdit && visit.visit_status === "skipped" && (
                   <Button size="sm" variant="ghost" onClick={() => handleStartVisit(index)} disabled={savingVisitId === index} className="text-slate-600">
                     Reabrir visita
                   </Button>
+                )}
+                {canEdit && visit.visit_status === "completed" && (
+                  <div className="flex flex-wrap gap-2">
+                    <VisitReportButton
+                      clientId={visit.client_id}
+                      clientName={visit.client_name}
+                      serviceDate={localSupervision?.date}
+                      sourceType="supervision"
+                      sourceId={localSupervision?.id}
+                      reporterId={currentUser?.id}
+                      reporterName={currentUser?.full_name}
+                      contextLabel="Supervisión"
+                    />
+                  </div>
                 )}
 
                 {/* Notas e incidencias (editable si no está omitida) */}

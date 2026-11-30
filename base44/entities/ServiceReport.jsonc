@@ -6,6 +6,24 @@
       "type": "string",
       "description": "ID del servicio/horario al que se refiere el reporte"
     },
+    "client_id": {
+      "type": "string",
+      "description": "ID del cliente (casa) sobre la que se reporta"
+    },
+    "source_type": {
+      "type": "string",
+      "enum": [
+        "service",
+        "supervision",
+        "training"
+      ],
+      "default": "service",
+      "description": "Origen del reporte: servicio normal, bloque de supervisi\u00f3n o bloque de entrenamiento"
+    },
+    "source_id": {
+      "type": "string",
+      "description": "ID del bloque de supervisi\u00f3n o entrenamiento que origin\u00f3 el reporte (vac\u00edo si viene de un servicio)"
+    },
     "cleaner_id": {
       "type": "string",
       "description": "ID del limpiador que hace el reporte"
@@ -82,7 +100,6 @@
     }
   },
   "required": [
-    "schedule_id",
     "cleaner_id",
     "cleaner_name",
     "client_name",
