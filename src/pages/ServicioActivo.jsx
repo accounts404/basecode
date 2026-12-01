@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import { base44 } from "@/api/base44Client";
 import { registerClockOut } from "@/components/utils/activeServiceManager";
+import TranslatedNote from "@/components/horario/TranslatedNote";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -667,9 +668,7 @@ export default function ServicioActivoPage() {
                                         </AccordionTrigger>
                                         <AccordionContent>
                                             {structuredNotes.dusting_wiping_tidyup.notes && (
-                                                <p className="text-slate-700 whitespace-pre-wrap mb-3">
-                                                    {structuredNotes.dusting_wiping_tidyup.notes}
-                                                </p>
+                                                <TranslatedNote text={structuredNotes.dusting_wiping_tidyup.notes} className="mb-3" />
                                             )}
                                             {structuredNotes.dusting_wiping_tidyup.photos && structuredNotes.dusting_wiping_tidyup.photos.length > 0 && (
                                                 <div className="grid grid-cols-2 gap-2">
@@ -699,9 +698,7 @@ export default function ServicioActivoPage() {
                                         </AccordionTrigger>
                                         <AccordionContent>
                                             {structuredNotes.kitchen_and_pantry.notes && (
-                                                <p className="text-slate-700 whitespace-pre-wrap mb-3">
-                                                    {structuredNotes.kitchen_and_pantry.notes}
-                                                </p>
+                                                <TranslatedNote text={structuredNotes.kitchen_and_pantry.notes} className="mb-3" />
                                             )}
                                             {structuredNotes.kitchen_and_pantry.photos && structuredNotes.kitchen_and_pantry.photos.length > 0 && (
                                                 <div className="grid grid-cols-2 gap-2">
@@ -731,9 +728,7 @@ export default function ServicioActivoPage() {
                                         </AccordionTrigger>
                                         <AccordionContent>
                                             {structuredNotes.bathrooms.notes && (
-                                                <p className="text-slate-700 whitespace-pre-wrap mb-3">
-                                                    {structuredNotes.bathrooms.notes}
-                                                </p>
+                                                <TranslatedNote text={structuredNotes.bathrooms.notes} className="mb-3" />
                                             )}
                                             {structuredNotes.bathrooms.photos && structuredNotes.bathrooms.photos.length > 0 && (
                                                 <div className="grid grid-cols-2 gap-2">
@@ -763,9 +758,7 @@ export default function ServicioActivoPage() {
                                         </AccordionTrigger>
                                         <AccordionContent>
                                             {structuredNotes.laundry.notes && (
-                                                <p className="text-slate-700 whitespace-pre-wrap mb-3">
-                                                    {structuredNotes.laundry.notes}
-                                                </p>
+                                                <TranslatedNote text={structuredNotes.laundry.notes} className="mb-3" />
                                             )}
                                             {structuredNotes.laundry.photos && structuredNotes.laundry.photos.length > 0 && (
                                                 <div className="grid grid-cols-2 gap-2">
@@ -795,9 +788,7 @@ export default function ServicioActivoPage() {
                                         </AccordionTrigger>
                                         <AccordionContent>
                                             {structuredNotes.floors.notes && (
-                                                <p className="text-slate-700 whitespace-pre-wrap mb-3">
-                                                    {structuredNotes.floors.notes}
-                                                </p>
+                                                <TranslatedNote text={structuredNotes.floors.notes} className="mb-3" />
                                             )}
                                             {structuredNotes.floors.photos && structuredNotes.floors.photos.length > 0 && (
                                                 <div className="grid grid-cols-2 gap-2">
@@ -827,9 +818,7 @@ export default function ServicioActivoPage() {
                                         </AccordionTrigger>
                                         <AccordionContent>
                                             {structuredNotes.other_areas.notes && (
-                                                <p className="text-slate-700 whitespace-pre-wrap mb-3">
-                                                    {structuredNotes.other_areas.notes}
-                                                </p>
+                                                <TranslatedNote text={structuredNotes.other_areas.notes} className="mb-3" />
                                             )}
                                             {structuredNotes.other_areas.photos && structuredNotes.other_areas.photos.length > 0 && (
                                                 <div className="grid grid-cols-2 gap-2">
@@ -866,9 +855,7 @@ export default function ServicioActivoPage() {
                             </CardTitle>
                         </CardHeader>
                         <CardContent>
-                            <p className="text-slate-700 whitespace-pre-wrap">
-                                {defaultClientNotes}
-                            </p>
+                            <TranslatedNote text={defaultClientNotes} />
                         </CardContent>
                     </Card>
                 )}
@@ -912,9 +899,7 @@ export default function ServicioActivoPage() {
                             </CardTitle>
                         </CardHeader>
                         <CardContent>
-                            <p className="text-slate-700 whitespace-pre-wrap">
-                                {serviceSpecificNotes}
-                            </p>
+                            <TranslatedNote text={serviceSpecificNotes} />
                         </CardContent>
                     </Card>
                 )}

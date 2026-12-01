@@ -1,0 +1,48 @@
+{
+  "name": "NoteTranslation",
+  "type": "object",
+  "properties": {
+    "text_key": {
+      "type": "string",
+      "description": "Hash estable del texto original (evita traducir dos veces la misma nota)"
+    },
+    "source_text": {
+      "type": "string",
+      "description": "Texto original de la nota"
+    },
+    "text_es": {
+      "type": "string",
+      "description": "Traducci\u00f3n al espa\u00f1ol de la nota"
+    },
+    "same_language": {
+      "type": "boolean",
+      "default": false,
+      "description": "La nota original ya estaba en espa\u00f1ol"
+    }
+  },
+  "required": [
+    "text_key"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

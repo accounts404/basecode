@@ -19,6 +19,7 @@ import { es } from 'date-fns/locale';
 import FamilyAndPetsManager from '../clients/FamilyAndPetsManager';
 import StructuredServiceNotes from '../clients/StructuredServiceNotes';
 import PhotoUploader from './PhotoUploader';
+import TranslatedNote from './TranslatedNote';
 import { sendOnMyWaySms } from '@/functions/sendOnMyWaySms';
 
 const formatUTCDate = (isoString) => {
@@ -418,13 +419,13 @@ export default function CleanerReadOnlyView({
                     {clientDefaultNotes && (
                         <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
                             <h4 className="font-semibold text-blue-900 mb-2 flex items-center gap-2"><Info className="w-4 h-4" />Notas Generales del Cliente</h4>
-                            <p className="text-sm text-blue-800 whitespace-pre-wrap">{clientDefaultNotes}</p>
+                            <TranslatedNote text={clientDefaultNotes} textClassName="text-sm text-blue-800" />
                         </div>
                     )}
                     {serviceSpecificNotes && (
                         <div className="bg-amber-50 p-4 rounded-lg border border-amber-200">
                             <h4 className="font-semibold text-amber-900 mb-2 flex items-center gap-2"><AlertCircle className="w-4 h-4" />Notas Especiales para Hoy</h4>
-                            <p className="text-sm text-amber-800 whitespace-pre-wrap">{serviceSpecificNotes}</p>
+                            <TranslatedNote text={serviceSpecificNotes} textClassName="text-sm text-amber-800" />
                         </div>
                     )}
                     {!clientDefaultNotes && !serviceSpecificNotes && <p className="text-gray-500 italic text-center py-4">No hay notas para este servicio</p>}
@@ -495,7 +496,7 @@ export default function CleanerReadOnlyView({
                             <p className="text-sm text-blue-700 pt-2">Revisa cuidadosamente las instrucciones específicas para cada área antes de comenzar.</p>
                         </CardHeader>
                         <CardContent className="pt-6 space-y-8">
-                            <StructuredServiceNotes structuredNotes={selectedClient.structured_service_notes} onUpdate={() => {}} isReadOnly={true} />
+                            <StructuredServiceNotes structuredNotes={selectedClient.structured_service_notes} onUpdate={() => {}} isReadOnly={true} translateNotes={true} />
                         </CardContent>
                     </Card>
                 )}

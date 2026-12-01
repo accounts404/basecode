@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -6,6 +5,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import PhotoUploader from '../horario/PhotoUploader';
+import TranslatedNote from '../horario/TranslatedNote';
 import { 
     Sparkles, 
     ChefHat, 
@@ -66,7 +66,8 @@ const CLEANING_AREAS = [
 export default function StructuredServiceNotes({ 
     structuredNotes = {}, 
     onUpdate,
-    isReadOnly = false 
+    isReadOnly = false,
+    translateNotes = false
 }) {
     // Initialize structured notes with empty objects if they don't exist
     const normalizedNotes = CLEANING_AREAS.reduce((acc, area) => {
@@ -145,9 +146,17 @@ export default function StructuredServiceNotes({
                             <CardContent>
                                 {areaData.notes?.trim() && (
                                     <div className="mb-4">
-                                        <p className="text-sm text-slate-700 whitespace-pre-wrap bg-slate-50 p-3 rounded-lg">
-                                            {areaData.notes}
-                                        </p>
+                                        {translateNotes ? (
+                                            <TranslatedNote
+                                                text={areaData.notes}
+                                                textClassName="text-sm text-slate-700"
+                                                className="bg-slate-50 p-3 rounded-lg"
+                                            />
+                                        ) : (
+                                            <p className="text-sm text-slate-700 whitespace-pre-wrap bg-slate-50 p-3 rounded-lg">
+                                                {areaData.notes}
+                                            </p>
+                                        )}
                                     </div>
                                 )}
                                 
