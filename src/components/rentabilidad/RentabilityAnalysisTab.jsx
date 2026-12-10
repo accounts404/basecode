@@ -41,11 +41,14 @@ const EMPTY_SUMMARY = {
     hiddenInactiveCount: 0, hiddenInactiveIncome: 0, hiddenInactiveLabor: 0, hiddenInactiveRealMargin: 0,
 };
 
+// Solo se analizan meses cerrados: el mes en curso todavía no está completo
+const lastCompletedMonthEnd = () => endOfMonth(subMonths(new Date(), 1));
+
 const generateMonthOptions = () => {
     const months = [];
-    const currentDate = new Date();
     const minDate = new Date(2025, 3, 1); // Abril 2025
-    let date = startOfMonth(currentDate);
+    // Arranca en el mes anterior: el mes en curso no se analiza hasta que termina
+    let date = startOfMonth(subMonths(new Date(), 1));
 
     while (date >= minDate) {
         const monthValue = format(date, 'yyyy-MM');
@@ -72,9 +75,9 @@ export default function RentabilityAnalysisTab({
     handleSort
 }) {
     const [filterMode, setFilterMode] = useState('month'); // 'month' o 'range'
-    const [selectedMonth, setSelectedMonth] = useState(format(new Date(), 'yyyy-MM'));
+    const [selectedMonth, setSelectedMonth] = useState(format(subMonths(new Date(), 1), 'yyyy-MM'));
     const [rangeStartDate, setRangeStartDate] = useState(new Date('2025-04-01T00:00:00Z'));
-    const [rangeEndDate, setRangeEndDate] = useState(new Date());
+    const [rangeEndDate, setRangeEndDate] = useState(lastCompletedMonthEnd());
     const [selectedPeriod, setSelectedPeriod] = useState(null);
     const [fixedCostInput, setFixedCostInput] = useState(0);
     const [savedFixedCosts, setSavedFixedCosts] = useState(0);
@@ -336,13 +339,15 @@ export default function RentabilityAnalysisTab({
                 .filter(c => clientMap.get(c.clientId)?.client_type !== 'operational_cost')
                 .reduce((sum, c) => sum + (c.totalHours || 0), 0);
 
-            // Super por hora: base = TODAS las work entries del período (sin exclusiones)
-            // CRÍTICO: usar e.total_amount solamente (igual que periodSuperData useMemo)
+            // Super: base = todo el costo laboral del período (incluye supervisión y entrenamiento),
+            // excluyendo solo la gasolina porque es un reembolso, no un pago por trabajo.
+            // El total se reparte completo entre las horas de los clientes, igual que los gastos fijos.
             const allPeriodEntries = allWorkEntries.filter(e => isDateInRange(e.work_date, periodStart, periodEnd));
-            const allPeriodBase = allPeriodEntries.reduce((s, e) => s + (e.total_amount || 0), 0);
-            const allPeriodHours = allPeriodEntries.reduce((s, e) => s + (e.hours || 0), 0);
+            const allPeriodBase = allPeriodEntries
+                .filter(e => e.activity !== 'gasolina')
+                .reduce((s, e) => s + (e.total_amount || 0), 0);
             const totalPeriodSuper = allPeriodBase * 0.12;
-            const superPerHour = allPeriodHours > 0 ? totalPeriodSuper / allPeriodHours : 0;
+            const superPerHour = totalPeriodHours > 0 ? totalPeriodSuper / totalPeriodHours : 0;
 
             const profitData = Object.values(clientData).map(data => {
                 const client = clientMap.get(data.clientId);
@@ -581,7 +586,8 @@ export default function RentabilityAnalysisTab({
         summary.totalRealMarginPerMonth = filterMode === 'range' ? summary.totalRealMargin / monthsInRange : summary.totalRealMargin;
         summary.totalRealMarginPerMonthWithSuper = filterMode === 'range' ? summary.totalRealMarginWithSuper / monthsInRange : summary.totalRealMarginWithSuper;
 
-        const totalFixedCosts = parseFloat(fixedCostInput || 0) + monthlyTrainingCost.amount + monthlyOperationalCosts;
+        // Se usa el gasto fijo guardado (el mismo que alimenta el reparto de las filas)
+        const totalFixedCosts = savedFixedCosts + monthlyTrainingCost.amount + monthlyOperationalCosts;
         const cashRatio = summary.totalIncome > 0 ? summary.cashIncome / summary.totalIncome : 0;
         const invoiceRatio = summary.totalIncome > 0 ? summary.nonCashIncome / summary.totalIncome : 0;
         
@@ -604,9 +610,9 @@ export default function RentabilityAnalysisTab({
         summary.totalRealMarginPerService = totalServices > 0 ? summary.totalRealMargin / totalServices : 0;
         summary.totalRealMarginPerServiceWithSuper = totalServices > 0 ? summary.totalRealMarginWithSuper / totalServices : 0;
 
-        return { clientAnalysis: sortedClientAnalysis, summary, overallTotalFixedCosts: parseFloat(fixedCostInput || 0) };
+        return { clientAnalysis: sortedClientAnalysis, summary, overallTotalFixedCosts: savedFixedCosts };
 
-    }, [selectedPeriod, monthlyProcessedClientAnalysis, sortColumn, sortDirection, fixedCostInput, monthlyTrainingCost, monthlyOperationalCosts, searchTerm, clients, periodSchedules, includeSuper]);
+    }, [selectedPeriod, monthlyProcessedClientAnalysis, sortColumn, sortDirection, savedFixedCosts, monthlyTrainingCost, monthlyOperationalCosts, searchTerm, clients, periodSchedules, includeSuper]);
 
     const handleSaveFixedCosts = async () => {
         if (filterMode !== 'month' || !selectedMonth) return;
@@ -630,7 +636,10 @@ export default function RentabilityAnalysisTab({
                 });
             }
 
-            setSavedFixedCosts(parseFloat(fixedCostInput) || 0);
+            const newAmount = parseFloat(fixedCostInput) || 0;
+            setSavedFixedCosts(newAmount);
+            // Recalcular el reparto con el valor recién guardado (las filas deben cuadrar con las tarjetas)
+            if (selectedPeriod) processData(selectedPeriod.start, selectedPeriod.end, newAmount, 1);
             setSaveSuccess(true);
             setTimeout(() => setSaveSuccess(false), 3000);
 
@@ -723,12 +732,15 @@ export default function RentabilityAnalysisTab({
     const periodSuperData = useMemo(() => {
         if (!selectedPeriod) return { totalSuper: 0, superPerHour: 0, totalBase: 0 };
         const periodEntries = allWorkEntries.filter(e => isDateInRange(e.work_date, selectedPeriod.start, selectedPeriod.end));
-        const totalBase = periodEntries.reduce((s, e) => s + (e.total_amount || 0), 0);
-        const totalHours = periodEntries.reduce((s, e) => s + (e.hours || 0), 0);
+        // Igual que en processData: sin gasolina y repartido sobre las horas de clientes
+        const totalBase = periodEntries
+            .filter(e => e.activity !== 'gasolina')
+            .reduce((s, e) => s + (e.total_amount || 0), 0);
+        const clientHours = monthlyProcessedClientAnalysis.reduce((s, c) => s + (c.totalHours || 0), 0);
         const totalSuper = totalBase * 0.12;
-        const superPerHour = totalHours > 0 ? totalSuper / totalHours : 0;
+        const superPerHour = clientHours > 0 ? totalSuper / clientHours : 0;
         return { totalSuper, superPerHour, totalBase };
-    }, [selectedPeriod, allWorkEntries]);
+    }, [selectedPeriod, allWorkEntries, monthlyProcessedClientAnalysis]);
 
     const toggleClientExpand = (clientId) => {
         setExpandedClients(prev => {
@@ -903,7 +915,7 @@ export default function RentabilityAnalysisTab({
                                                 const minDate = startOfDay(new Date(2025, 3, 1)); // 1 abril 2025
                                                 const dateToCheck = startOfDay(date);
                                                 if (dateToCheck < minDate) return true;
-                                                if (date > new Date()) return true;
+                                                if (date > lastCompletedMonthEnd()) return true;
                                                 const dateStr = format(date, 'yyyy-MM');
                                                 if (dateStr === '2025-08' || dateStr === '2025-09') return true;
                                                 return false;
@@ -936,7 +948,7 @@ export default function RentabilityAnalysisTab({
                                             selected={rangeEndDate}
                                             onSelect={(date) => date && setRangeEndDate(date)}
                                             disabled={(date) => {
-                                                if (date > new Date()) return true;
+                                                if (date > lastCompletedMonthEnd()) return true;
                                                 const dateStr = format(date, 'yyyy-MM');
                                                 if (dateStr === '2025-08' || dateStr === '2025-09') return true;
                                                 return false;
@@ -1069,9 +1081,9 @@ export default function RentabilityAnalysisTab({
                                 </CardTitle>
                             </CardHeader>
                             <CardContent>
-                                <p className="text-4xl font-bold text-orange-900 tracking-tight">${(parseFloat(fixedCostInput || 0) + monthlyTrainingCost.amount + monthlyOperationalCosts).toFixed(2)}</p>
+                                <p className="text-4xl font-bold text-orange-900 tracking-tight">${(savedFixedCosts + monthlyTrainingCost.amount + monthlyOperationalCosts).toFixed(2)}</p>
                                 <p className="text-xs text-orange-700 mt-1 font-medium">
-                                    Fijos: ${parseFloat(fixedCostInput || 0).toFixed(2)} + TRN: ${monthlyTrainingCost.amount.toFixed(2)} + OP: ${monthlyOperationalCosts.toFixed(2)}
+                                    Fijos: ${savedFixedCosts.toFixed(2)} + TRN: ${monthlyTrainingCost.amount.toFixed(2)} + OP: ${monthlyOperationalCosts.toFixed(2)}
                                 </p>
                                 <div className="mt-3 pt-3 border-t border-orange-200 space-y-1.5">
                                     <div className="flex justify-between items-center">
@@ -1723,7 +1735,7 @@ export default function RentabilityAnalysisTab({
                                         {(() => {
                                             const th = profitabilityData.summary.totalHours;
                                             const laborPh = th > 0 ? profitabilityData.summary.totalLaborCost / th : 0;
-                                            const fixedPh = th > 0 ? (profitabilityData.overallTotalFixedCosts + monthlyTrainingCost.amount + monthlyOperationalCosts) / th : 0;
+                                            const fixedPh = th > 0 ? (savedFixedCosts + monthlyTrainingCost.amount + monthlyOperationalCosts) / th : 0;
                                             const superPh = includeSuper && th > 0 ? periodSuperData.totalSuper / th : 0;
                                             const totalPh = laborPh + fixedPh + superPh;
                                             return (
@@ -1751,8 +1763,8 @@ export default function RentabilityAnalysisTab({
                                     <TableCell className={`text-right text-xl ${profitabilityData.summary.totalMargin > 0 ? 'text-blue-800' : 'text-orange-800'}`}>${profitabilityData.summary.totalMargin.toFixed(2)}</TableCell>
                                     <TableCell className="text-right text-xl text-slate-700">
                                         {includeSuper
-                                            ? <span>(${(parseFloat(fixedCostInput || 0) + monthlyTrainingCost.amount + monthlyOperationalCosts).toFixed(2)}) <span className="text-orange-500 text-sm">+${periodSuperData.totalSuper.toFixed(0)}S</span></span>
-                                            : `($${(parseFloat(fixedCostInput || 0) + monthlyTrainingCost.amount + monthlyOperationalCosts).toFixed(2)})`
+                                            ? <span>(${(savedFixedCosts + monthlyTrainingCost.amount + monthlyOperationalCosts).toFixed(2)}) <span className="text-orange-500 text-sm">+${periodSuperData.totalSuper.toFixed(0)}S</span></span>
+                                            : `($${(savedFixedCosts + monthlyTrainingCost.amount + monthlyOperationalCosts).toFixed(2)})`
                                         }
                                     </TableCell>
                                     {(() => {

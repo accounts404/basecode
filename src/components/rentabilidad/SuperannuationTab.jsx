@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { TrendingUp, DollarSign, AlertCircle, ChevronDown, ChevronUp, Users, CheckCircle2, XCircle, Calendar } from 'lucide-react';
+import { TrendingUp, DollarSign, AlertCircle, ChevronDown, ChevronUp, Users, Calendar } from 'lucide-react';
 import { format, parseISO, subMonths, addMonths } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
@@ -10,6 +9,9 @@ import { fetchAllPages } from '@/lib/rentabilidadData';
 
 const SUPER_RATE = 0.12;
 
+// Solo meses cerrados: el mes en curso todavía no está completo
+const lastCompletedMonth = () => format(subMonths(new Date(), 1), 'yyyy-MM');
+
 const activityLabels = {
     domestic: 'Doméstico',
     commercial: 'Comercial',
@@ -17,6 +19,8 @@ const activityLabels = {
     windows: 'Ventanas',
     steam_vacuum: 'Steam/Aspirado',
     entrenamiento: 'Entrenamiento',
+    supervision: 'Supervisión',
+    inspecciones: 'Inspecciones',
     otros: 'Otros',
     other: 'Otros',
 };
@@ -33,36 +37,14 @@ function formatMonth(monthKey) {
     }
 }
 
-// Calcula ingresos por mes desde schedules facturados
-function buildRevenueByMonth(allSchedules) {
-    const byMonth = {};
-    allSchedules.forEach(s => {
-        if (!s.xero_invoiced && s.status !== 'completed') return;
-        const dateStr = s.billed_at || s.start_time;
-        if (!dateStr) return;
-        const monthKey = dateStr.substring(0, 7);
-
-        let revenue = 0;
-        if (s.reconciliation_items && s.reconciliation_items.length > 0) {
-            revenue = s.reconciliation_items.reduce((sum, item) => sum + (item.amount || 0), 0);
-        } else if (s.billed_price_snapshot) {
-            revenue = s.billed_price_snapshot;
-        }
-
-        byMonth[monthKey] = (byMonth[monthKey] || 0) + revenue;
-    });
-    return byMonth;
-}
-
 export default function SuperannuationTab() {
     const [expandedMonth, setExpandedMonth] = useState(null);
     const [expandedView, setExpandedView] = useState('activity'); // 'activity' | 'cleaners'
-    // Por defecto se cargan los últimos 12 meses (filtrado en el servidor)
     const [dateFrom, setDateFrom] = useState(() => format(subMonths(new Date(), 11), 'yyyy-MM'));
-    const [dateTo, setDateTo] = useState('');
+    const [dateTo, setDateTo] = useState(() => lastCompletedMonth());
 
     const rangeStartMonth = dateFrom || '2025-04';
-    const rangeEndMonth = dateTo || format(new Date(), 'yyyy-MM');
+    const rangeEndMonth = dateTo || lastCompletedMonth();
 
     const { data: periodData, isLoading } = useQuery({
         queryKey: ['rentabilidad-super', rangeStartMonth, rangeEndMonth],
@@ -70,11 +52,10 @@ export default function SuperannuationTab() {
             const fromDate = `${rangeStartMonth}-01`;
             const [endYear, endMonth] = rangeEndMonth.split('-').map(Number);
             const toExclusive = format(addMonths(new Date(endYear, endMonth - 1, 1), 1), 'yyyy-MM-dd');
-            const [entries, schedules] = await Promise.all([
-                fetchAllPages(base44.entities.WorkEntry, { work_date: { $gte: fromDate, $lt: toExclusive } }),
-                fetchAllPages(base44.entities.Schedule, { start_time: { $gte: `${fromDate}T00:00:00`, $lt: `${toExclusive}T00:00:00` } }),
-            ]);
-            return { workEntries: entries, schedules };
+            const entries = await fetchAllPages(base44.entities.WorkEntry, {
+                work_date: { $gte: fromDate, $lt: toExclusive }
+            });
+            return { workEntries: entries };
         },
         staleTime: 5 * 60 * 1000,
         refetchOnWindowFocus: false,
@@ -82,9 +63,6 @@ export default function SuperannuationTab() {
     });
 
     const allWorkEntries = periodData?.workEntries || [];
-    const allSchedules = periodData?.schedules || [];
-
-    const revenueByMonth = useMemo(() => buildRevenueByMonth(allSchedules || []), [allSchedules]);
 
     // Filtrar entries según rango de fechas seleccionado
     const filteredEntries = useMemo(() => {
@@ -115,11 +93,9 @@ export default function SuperannuationTab() {
             const amount = entry.total_amount || (entry.hours * entry.hourly_rate) || 0;
             byMonth[monthKey].totalLabor += amount;
 
-            // Por actividad
             const act = entry.activity || 'otros';
             byMonth[monthKey].byActivity[act] = (byMonth[monthKey].byActivity[act] || 0) + amount;
 
-            // Por limpiador
             const cleanerKey = entry.cleaner_id || 'unknown';
             const cleanerName = entry.cleaner_name || 'Desconocido';
             if (!byMonth[monthKey].byCleaner[cleanerKey]) {
@@ -130,20 +106,17 @@ export default function SuperannuationTab() {
 
         Object.values(byMonth).forEach(m => {
             m.superAmount = m.totalLabor * SUPER_RATE;
-            m.revenue = revenueByMonth[m.monthKey] || 0;
-            m.canAfford = m.revenue > 0 ? m.superAmount <= (m.revenue - m.totalLabor) : false;
-            m.superPctRevenue = m.revenue > 0 ? (m.superAmount / m.revenue) * 100 : null;
+            m.totalWithSuper = m.totalLabor + m.superAmount;
         });
 
         return Object.values(byMonth).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
-    }, [filteredEntries, revenueByMonth]);
+    }, [filteredEntries]);
 
     // Totales globales
     const totals = useMemo(() => {
         const totalLabor = monthlyData.reduce((s, m) => s + m.totalLabor, 0);
-        const totalRevenue = monthlyData.reduce((s, m) => s + m.revenue, 0);
         const totalSuper = totalLabor * SUPER_RATE;
-        return { totalLabor, totalRevenue, totalSuper };
+        return { totalLabor, totalSuper, totalWithSuper: totalLabor + totalSuper };
     }, [monthlyData]);
 
     // Proyección anual: promedio últimos 3 meses disponibles
@@ -177,7 +150,7 @@ export default function SuperannuationTab() {
                 <div>
                     <p className="font-semibold text-amber-800">Estimación futura — Superannuation al 12%</p>
                     <p className="text-amber-700 text-sm mt-1">
-                        Proyección de cuánto costaría pagar el 12% de superannuation sobre el costo laboral.
+                        Cuánto costaría pagar el 12% de superannuation sobre el costo laboral.
                         <strong> No se está pagando actualmente.</strong>
                     </p>
                     <p className="text-amber-700 text-sm mt-1">
@@ -261,15 +234,15 @@ export default function SuperannuationTab() {
                     </CardContent>
                 </Card>
 
-                <Card className="border-slate-200">
+                <Card className="border-slate-200 bg-slate-50">
                     <CardContent className="pt-6">
                         <div className="flex items-center gap-3">
-                            <div className="p-2 bg-green-100 rounded-lg">
-                                <DollarSign className="w-5 h-5 text-green-600" />
+                            <div className="p-2 bg-slate-200 rounded-lg">
+                                <DollarSign className="w-5 h-5 text-slate-700" />
                             </div>
                             <div>
-                                <p className="text-sm text-slate-500">Ingresos Totales (facturado)</p>
-                                <p className="text-2xl font-bold text-slate-900">${totals.totalRevenue.toFixed(0)}</p>
+                                <p className="text-sm text-slate-500">Total con Super</p>
+                                <p className="text-2xl font-bold text-slate-900">${totals.totalWithSuper.toFixed(0)}</p>
                             </div>
                         </div>
                     </CardContent>
@@ -327,7 +300,7 @@ export default function SuperannuationTab() {
                                     <td className="py-3 px-4 font-bold text-slate-900">TOTAL</td>
                                     <td className="py-3 px-4 text-right font-bold">${totals.totalLabor.toFixed(2)}</td>
                                     <td className="py-3 px-4 text-right font-bold text-orange-600">${totals.totalSuper.toFixed(2)}</td>
-                                    <td className="py-3 px-4 text-right font-bold">${(totals.totalLabor + totals.totalSuper).toFixed(2)}</td>
+                                    <td className="py-3 px-4 text-right font-bold">${totals.totalWithSuper.toFixed(2)}</td>
                                 </tr>
                             </tfoot>
                         </table>
@@ -335,11 +308,11 @@ export default function SuperannuationTab() {
                 </CardContent>
             </Card>
 
-            {/* Monthly breakdown con indicador ¿puedo pagarlo? */}
+            {/* Monthly breakdown */}
             <Card>
                 <CardHeader>
-                    <CardTitle className="text-lg">Detalle por Mes — ¿Puedo pagarlo?</CardTitle>
-                    <p className="text-sm text-slate-500 mt-1">Verde = el margen del mes cubre el super. Rojo = no alcanza. Gris = sin datos de ingresos.</p>
+                    <CardTitle className="text-lg">Detalle por Mes</CardTitle>
+                    <p className="text-sm text-slate-500 mt-1">Costo laboral del mes y el 12% de superannuation que representaría.</p>
                 </CardHeader>
                 <CardContent>
                     <div className="overflow-x-auto">
@@ -347,11 +320,9 @@ export default function SuperannuationTab() {
                             <thead>
                                 <tr className="border-b border-slate-200">
                                     <th className="text-left py-3 px-4 font-semibold text-slate-600">Mes</th>
-                                    <th className="text-right py-3 px-4 font-semibold text-slate-600">Ingresos</th>
                                     <th className="text-right py-3 px-4 font-semibold text-slate-600">Costo Laboral</th>
                                     <th className="text-right py-3 px-4 font-semibold text-orange-600">Super 12%</th>
-                                    <th className="text-right py-3 px-4 font-semibold text-slate-600">Super % ingreso</th>
-                                    <th className="text-center py-3 px-4 font-semibold text-slate-600">¿Alcanza?</th>
+                                    <th className="text-right py-3 px-4 font-semibold text-slate-600">Total con Super</th>
                                     <th className="py-3 px-4"></th>
                                 </tr>
                             </thead>
@@ -365,28 +336,14 @@ export default function SuperannuationTab() {
                                             <td className="py-3 px-4 font-medium text-slate-800 capitalize">
                                                 {formatMonth(month.monthKey)}
                                             </td>
-                                            <td className="py-3 px-4 text-right text-slate-600">
-                                                {month.revenue > 0 ? `$${month.revenue.toFixed(0)}` : <span className="text-slate-300">—</span>}
-                                            </td>
                                             <td className="py-3 px-4 text-right text-slate-700">
-                                                ${month.totalLabor.toFixed(0)}
+                                                ${month.totalLabor.toFixed(2)}
                                             </td>
                                             <td className="py-3 px-4 text-right font-semibold text-orange-600">
-                                                ${month.superAmount.toFixed(0)}
+                                                ${month.superAmount.toFixed(2)}
                                             </td>
-                                            <td className="py-3 px-4 text-right">
-                                                {month.superPctRevenue !== null
-                                                    ? <Badge variant="outline" className="text-orange-600 border-orange-200">{month.superPctRevenue.toFixed(1)}%</Badge>
-                                                    : <span className="text-slate-300 text-xs">sin datos</span>
-                                                }
-                                            </td>
-                                            <td className="py-3 px-4 text-center">
-                                                {month.revenue === 0
-                                                    ? <span className="text-slate-300 text-xs">—</span>
-                                                    : month.canAfford
-                                                        ? <CheckCircle2 className="w-5 h-5 text-green-500 mx-auto" />
-                                                        : <XCircle className="w-5 h-5 text-red-400 mx-auto" />
-                                                }
+                                            <td className="py-3 px-4 text-right font-bold text-slate-900">
+                                                ${month.totalWithSuper.toFixed(2)}
                                             </td>
                                             <td className="py-3 px-4 text-slate-400">
                                                 {expandedMonth === month.monthKey
@@ -398,8 +355,7 @@ export default function SuperannuationTab() {
                                         {/* Expandido */}
                                         {expandedMonth === month.monthKey && (
                                             <tr>
-                                                <td colSpan={7} className="bg-slate-50 px-6 py-4">
-                                                    {/* Toggle actividad / limpiadores */}
+                                                <td colSpan={5} className="bg-slate-50 px-6 py-4">
                                                     <div className="flex gap-2 mb-3">
                                                         <button
                                                             onClick={e => { e.stopPropagation(); setExpandedView('activity'); }}
@@ -447,10 +403,10 @@ export default function SuperannuationTab() {
                             <tfoot>
                                 <tr className="border-t-2 border-slate-300 bg-slate-50">
                                     <td className="py-4 px-4 font-bold text-slate-900">TOTAL</td>
-                                    <td className="py-4 px-4 text-right font-bold">${totals.totalRevenue.toFixed(0)}</td>
                                     <td className="py-4 px-4 text-right font-bold">${totals.totalLabor.toFixed(0)}</td>
                                     <td className="py-4 px-4 text-right font-bold text-orange-600">${totals.totalSuper.toFixed(0)}</td>
-                                    <td colSpan={3}></td>
+                                    <td className="py-4 px-4 text-right font-bold">${totals.totalWithSuper.toFixed(0)}</td>
+                                    <td></td>
                                 </tr>
                             </tfoot>
                         </table>
