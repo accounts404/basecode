@@ -17,7 +17,7 @@ const money = (v) => `${v < 0 ? '-' : ''}$${Math.abs(v || 0).toFixed(2)}`;
  * exactamente con la fila del cliente.
  */
 export default function ClientServiceBreakdown({ client, row, schedules, workEntries, includeSuper }) {
-    const { services, totals, unassignedLabor, monthly, currentNetPrice } = useMemo(() => {
+    const { services, totals, unassignedLabor, currentNetPrice } = useMemo(() => {
         const totalServiceHours = (schedules || []).reduce((s, sc) => s + hoursFromSchedule(sc), 0);
 
         const laborBySchedule = new Map();
@@ -58,35 +58,12 @@ export default function ClientServiceBreakdown({ client, row, schedules, workEnt
         // Lo que el cliente pagó en mano de obra y no quedó atado a un servicio facturado
         const unassignedLabor = (row?.totalLaborCost || 0) - totals.labor;
 
-        // Comportamiento mes a mes dentro del período seleccionado
-        const byMonth = new Map();
-        const ensure = (m) => {
-            if (!byMonth.has(m)) byMonth.set(m, { month: m, income: 0, labor: 0, hours: 0, services: 0, fixed: 0, superCost: 0 });
-            return byMonth.get(m);
-        };
-        services.forEach(s => {
-            const m = ensure(s.month);
-            m.income += s.income; m.hours += s.hours; m.services += 1;
-        });
-        (workEntries || []).forEach(w => {
-            ensure(String(w.work_date).substring(0, 7)).labor += (w.total_amount || 0);
-        });
-        byMonth.forEach(m => {
-            const share = totalServiceHours > 0 ? m.hours / totalServiceHours : 0;
-            m.fixed = (row?.distributedFixedCost || 0) * share;
-            m.superCost = includeSuper ? (row?.distributedSuper || 0) * share : 0;
-            m.net = m.income - m.labor - m.fixed - m.superCost;
-        });
-        const monthly = [...byMonth.values()]
-            .filter(m => m.income > 0 || m.labor > 0)
-            .sort((a, b) => a.month.localeCompare(b.month));
-
         const currentNetPrice = calculateGST(
             client?.current_service_price || 0,
             client?.gst_type || 'inclusive'
         ).base;
 
-        return { services, totals, unassignedLabor, monthly, currentNetPrice };
+        return { services, totals, unassignedLabor, currentNetPrice };
     }, [client, row, schedules, workEntries, includeSuper]);
 
     if (!schedules || schedules.length === 0) {
@@ -210,8 +187,8 @@ export default function ClientServiceBreakdown({ client, row, schedules, workEnt
             </div>
 
             <ClientServiceProjection
-                monthly={monthly}
-                row={row}
+                services={services}
+                client={client}
                 includeSuper={includeSuper}
             />
         </div>
