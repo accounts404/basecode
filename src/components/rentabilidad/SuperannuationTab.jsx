@@ -21,7 +21,9 @@ const activityLabels = {
     other: 'Otros',
 };
 
-const EXCLUDED_ACTIVITIES = ['gasolina', 'inspecciones'];
+// El super se calcula sobre TODO el costo laboral: solo se excluye la gasolina,
+// que es un reembolso y no un pago por trabajo.
+const EXCLUDED_ACTIVITIES = ['gasolina'];
 
 function formatMonth(monthKey) {
     try {
@@ -177,6 +179,10 @@ export default function SuperannuationTab() {
                     <p className="text-amber-700 text-sm mt-1">
                         Proyección de cuánto costaría pagar el 12% de superannuation sobre el costo laboral.
                         <strong> No se está pagando actualmente.</strong>
+                    </p>
+                    <p className="text-amber-700 text-sm mt-1">
+                        Base: todas las entradas de trabajo del período, incluidas supervisión y entrenamiento.
+                        Solo se excluye la gasolina, porque es un reembolso y no un pago por trabajo.
                     </p>
                 </div>
             </div>
