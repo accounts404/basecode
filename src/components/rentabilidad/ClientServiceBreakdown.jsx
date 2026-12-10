@@ -190,6 +190,7 @@ export default function ClientServiceBreakdown({ client, row, schedules, workEnt
                 services={services}
                 client={client}
                 includeSuper={includeSuper}
+                currentPrice={currentNetPrice}
             />
         </div>
     );

@@ -14,7 +14,7 @@ const monthLabel = (m) => {
  * Comportamiento del cliente desde su última subida de precio (o los últimos 6 meses)
  * y el precio que debería cobrarse para cubrir el costo real y dejar un 10% de margen.
  */
-export default function ClientServiceProjection({ services, client, includeSuper }) {
+export default function ClientServiceProjection({ services, client, includeSuper, currentPrice }) {
     const model = useMemo(() => {
         const all = [...(services || [])].sort((a, b) => b.dateStr.localeCompare(a.dateStr));
         if (all.length === 0) return null;
@@ -40,10 +40,12 @@ export default function ClientServiceProjection({ services, client, includeSuper
 
         const avg = (fn) => window.reduce((t, s) => t + fn(s), 0) / window.length;
         const avgCost = avg(cost);
-        const avgBilled = avg(s => s.income);
+        // Precio vigente: el configurado del cliente (no el promedio facturado, que se
+        // distorsiona con servicios atípicos: cobros dobles, extras o servicios en $0).
+        const billed = currentPrice > 0 ? currentPrice : window[0].income;
         const price10 = avgCost / 0.9;
-        const gap10 = price10 - avgBilled;
-        const gapEq = avgCost - avgBilled;
+        const gap10 = price10 - billed;
+        const gapEq = avgCost - billed;
 
         // Mes a mes dentro de la ventana
         const byMonth = new Map();
@@ -59,19 +61,19 @@ export default function ClientServiceProjection({ services, client, includeSuper
         const windowNet = window.reduce((t, s) => t + s.net, 0);
 
         return {
-            window, label, monthly, avgCost, avgBilled, price10, gap10, gapEq,
-            gap10Pct: avgBilled > 0 ? (gap10 / avgBilled) * 100 : null,
+            window, label, monthly, avgCost, billed, price10, gap10, gapEq,
+            gap10Pct: billed > 0 ? (gap10 / billed) * 100 : null,
             avgNet, avgIncome, windowNet,
             avgServicesPerMonth: window.length / monthly.length,
             recent: window.slice(0, 6),
             cost,
         };
-    }, [services, client, includeSuper]);
+    }, [services, client, includeSuper, currentPrice]);
 
     if (!model) return null;
 
     const {
-        label, monthly, avgCost, avgBilled, price10, gap10, gapEq, gap10Pct,
+        label, monthly, avgCost, billed, price10, gap10, gapEq, gap10Pct,
         avgNet, avgIncome, windowNet, avgServicesPerMonth, recent, cost,
     } = model;
 
@@ -173,7 +175,7 @@ export default function ClientServiceProjection({ services, client, includeSuper
                     </div>
                     <div className="px-4 py-3">
                         <p className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">Hoy cobras</p>
-                        <p className={`text-lg font-bold ${gapEq > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{money(avgBilled)}</p>
+                        <p className={`text-lg font-bold ${gapEq > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{money(billed)}</p>
                         <p className={`text-[11px] font-semibold ${gap10 > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
                             {gap10 > 0
                                 ? `faltan ${money(gap10)}${gap10Pct !== null ? ` (+${gap10Pct.toFixed(1)}%)` : ''}`
@@ -187,7 +189,7 @@ export default function ClientServiceProjection({ services, client, includeSuper
                         <TableHeader>
                             <TableRow className="bg-white">
                                 <TableHead className="text-xs">Últimos servicios</TableHead>
-                                <TableHead className="text-right text-xs">Cobras</TableHead>
+                                <TableHead className="text-right text-xs">Facturado</TableHead>
                                 <TableHead className="text-right text-xs">Equilibrio</TableHead>
                                 <TableHead className="text-right text-xs">Con 10%</TableHead>
                                 <TableHead className="text-right text-xs">Ajuste</TableHead>
