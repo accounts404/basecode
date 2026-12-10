@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { base44 } from '@/api/base44Client';
-import { format, startOfMonth, endOfMonth, endOfDay, startOfDay, subMonths, addMonths } from "date-fns";
+import { format, startOfMonth, endOfMonth, endOfDay, startOfDay, subMonths, addMonths, addDays } from "date-fns";
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { EXCLUDED_MONTHS, isExcludedMonth, fetchAllPages, hoursFromSchedule } from '@/lib/rentabilidadData';
 import { es } from "date-fns/locale";
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -23,6 +25,21 @@ import { getPriceForSchedule, calculateGST, isDateInRange, extractDateOnly } fro
 // FIX #4: usar base44 SDK en lugar de imports legacy
 const FixedCost = base44.entities.FixedCost;
 const Client = base44.entities.Client;
+const WorkEntry = base44.entities.WorkEntry;
+const Schedule = base44.entities.Schedule;
+
+// Resumen vacío con todas las claves (un período sin datos no debe romper la vista)
+const EMPTY_SUMMARY = {
+    totalIncome: 0, totalLaborCost: 0, totalMargin: 0, totalHours: 0,
+    totalRealMargin: 0, totalRealMarginWithSuper: 0,
+    cashIncome: 0, nonCashIncome: 0, cashLaborCost: 0, invoiceLaborCost: 0,
+    cashMargin: 0, invoiceMargin: 0, cashFixedCosts: 0, invoiceFixedCosts: 0,
+    cashNetMargin: 0, invoiceNetMargin: 0, cashProfitability: 0, invoiceProfitability: 0,
+    totalRealProfitPercentage: 0, totalRealProfitPercentageWithSuper: 0,
+    totalRealMarginPerMonth: 0, totalRealMarginPerMonthWithSuper: 0,
+    totalRealMarginPerService: 0, totalRealMarginPerServiceWithSuper: 0,
+    hiddenInactiveCount: 0, hiddenInactiveIncome: 0, hiddenInactiveLabor: 0, hiddenInactiveRealMargin: 0,
+};
 
 const generateMonthOptions = () => {
     const months = [];
@@ -47,8 +64,6 @@ const generateMonthOptions = () => {
 
 export default function RentabilityAnalysisTab({ 
     clients, 
-    allWorkEntries, 
-    allSchedules, 
     allFixedCosts, 
     trainingClientId,
     operationalCostClients,
@@ -83,6 +98,40 @@ export default function RentabilityAnalysisTab({
         try { return localStorage.getItem('rentabilidad_includeSuper') === 'true'; } catch { return false; }
     });
 
+    // Datos del período, filtrados en el servidor (no se carga todo el historial)
+    const periodBounds = useMemo(() => {
+        if (filterMode === 'month' && selectedMonth) {
+            const [year, month] = selectedMonth.split('-').map(Number);
+            const start = startOfMonth(new Date(year, month - 1, 1));
+            return { start, end: endOfMonth(start) };
+        }
+        return { start: startOfDay(rangeStartDate), end: endOfDay(rangeEndDate) };
+    }, [filterMode, selectedMonth, rangeStartDate, rangeEndDate]);
+
+    const periodKey = `${format(periodBounds.start, 'yyyy-MM-dd')}_${format(periodBounds.end, 'yyyy-MM-dd')}`;
+
+    const { data: periodData, isLoading: isLoadingPeriod } = useQuery({
+        queryKey: ['rentabilidad-periodo', periodKey],
+        queryFn: async () => {
+            const fromDate = format(periodBounds.start, 'yyyy-MM-dd');
+            const toExclusive = format(addDays(periodBounds.end, 1), 'yyyy-MM-dd');
+            const [entries, schedules] = await Promise.all([
+                fetchAllPages(WorkEntry, { work_date: { $gte: fromDate, $lt: toExclusive } }),
+                fetchAllPages(Schedule, { start_time: { $gte: `${fromDate}T00:00:00`, $lt: `${toExclusive}T00:00:00` } }),
+            ]);
+            return {
+                workEntries: entries.filter(e => !isExcludedMonth(e.work_date)),
+                schedules: schedules.filter(s => !isExcludedMonth(s.start_time)),
+            };
+        },
+        staleTime: 5 * 60 * 1000,
+        refetchOnWindowFocus: false,
+        placeholderData: keepPreviousData,
+    });
+
+    const allWorkEntries = periodData?.workEntries || [];
+    const allSchedules = periodData?.schedules || [];
+
     useEffect(() => {
         if (clients.length > 0) {
             if (filterMode === 'month' && selectedMonth) {
@@ -92,6 +141,15 @@ export default function RentabilityAnalysisTab({
             }
         }
     }, [filterMode, selectedMonth, rangeStartDate, rangeEndDate, clients, allWorkEntries, allSchedules, allFixedCosts]);
+
+    // Un solo valor por período: el registro guardado más recientemente (evita duplicados)
+    const getFixedCostAmount = (period) => {
+        const records = allFixedCosts.filter(fc => fc.period === period);
+        if (records.length === 0) return 0;
+        const newest = records.reduce((latest, record) =>
+            (record.created_date || '') > (latest.created_date || '') ? record : latest, records[0]);
+        return Number(newest.amount) || 0;
+    };
 
     const loadRangeData = async (startDate, endDate) => {
         setError('');
@@ -115,12 +173,8 @@ export default function RentabilityAnalysisTab({
             // CRITICO: Para cada mes tomar solo el PRIMER registro (igual que en modo mes)
             // para evitar sumar duplicados si hay multiples entradas por periodo
             // CRITICO: Excluir Aug/Sep 2025 de los gastos fijos también
-            const filteredPeriodMonths = periodMonths.filter(m => m !== '2025-08' && m !== '2025-09');
-            const totalRangeFixedCosts = filteredPeriodMonths.reduce((sum, period) => {
-                const costsForPeriod = allFixedCosts.filter(fc => fc.period === period);
-                const amount = costsForPeriod.length > 0 ? costsForPeriod[0].amount : 0;
-                return sum + (amount || 0);
-            }, 0);
+            const filteredPeriodMonths = periodMonths.filter(m => !EXCLUDED_MONTHS.includes(m));
+            const totalRangeFixedCosts = filteredPeriodMonths.reduce((sum, period) => sum + getFixedCostAmount(period), 0);
             setFixedCostInput(totalRangeFixedCosts);
             setSavedFixedCosts(totalRangeFixedCosts);
 
@@ -150,10 +204,7 @@ export default function RentabilityAnalysisTab({
             const monthEnd = endOfMonth(new Date(parseInt(year), parseInt(month) - 1));
             setSelectedPeriod({ start: monthStart, end: monthEnd });
 
-            const fixedCostsForMonth = allFixedCosts.filter(fc => fc.period === monthValue);
-            const currentFixedCostAmount = fixedCostsForMonth && fixedCostsForMonth.length > 0
-                ? fixedCostsForMonth[0].amount
-                : 0;
+            const currentFixedCostAmount = getFixedCostAmount(monthValue);
             setFixedCostInput(currentFixedCostAmount);
             setSavedFixedCosts(currentFixedCostAmount);
 
@@ -275,17 +326,11 @@ export default function RentabilityAnalysisTab({
             // CRÍTICO: Usar el valor correcto de gastos fijos
             const totalFixedCostsWithTraining = currentFixedCosts + trainingAmount + periodOperationalCost;
 
-            // CRÍTICO: El denominador para distribuir gastos fijos debe ser el TOTAL de horas
-            // trabajadas en el período (todas las WorkEntries, sin entrenamiento ni operacionales).
-            // Usar clientData aquí sub-contaría al excluir clientes sin servicios facturados.
-            const totalPeriodHours = periodWorkEntries
-                .filter(e => {
-                    if (e.is_supervision) return false;
-                    if (e.client_id === trainingClientId) return false;
-                    const client = clientMap.get(e.client_id);
-                    return client?.client_type !== 'operational_cost';
-                })
-                .reduce((sum, e) => sum + (e.hours || 0), 0);
+            // El denominador del reparto es exactamente la suma de horas de los clientes que
+            // se muestran: así la suma de gastos fijos distribuidos = gasto fijo total del período.
+            const totalPeriodHours = Object.values(clientData)
+                .filter(c => clientMap.get(c.clientId)?.client_type !== 'operational_cost')
+                .reduce((sum, c) => sum + (c.totalHours || 0), 0);
 
             // Super por hora: base = TODAS las work entries del período (sin exclusiones)
             // CRÍTICO: usar e.total_amount solamente (igual que periodSuperData useMemo)
@@ -312,8 +357,9 @@ export default function RentabilityAnalysisTab({
                 const realMargin = margin - distributedFixedCost;
                 const realMarginWithSuper = realMargin - distributedSuper;
                 const realMarginPerHour = data.totalHours > 0 ? realMargin / data.totalHours : 0;
-                const realProfitPercentage = data.totalIncome > 0 ? (realMargin / data.totalIncome) * 100 : (realMargin < 0 ? -100 : 0);
-                const realProfitPercentageWithSuper = data.totalIncome > 0 ? (realMarginWithSuper / data.totalIncome) * 100 : (realMarginWithSuper < 0 ? -100 : 0);
+                // Sin ingresos no existe porcentaje: se marca null (se muestra "Sin ingresos")
+                const realProfitPercentage = data.totalIncome > 0 ? (realMargin / data.totalIncome) * 100 : null;
+                const realProfitPercentageWithSuper = data.totalIncome > 0 ? (realMarginWithSuper / data.totalIncome) * 100 : null;
                 const totalCostPerHour = laborCostPerHour + fixedCostPerHour;
                 const realMarginPerMonth = monthsCount > 1 ? realMargin / monthsCount : realMargin;
                 const realMarginPerMonthWithSuper = monthsCount > 1 ? realMarginWithSuper / monthsCount : realMarginWithSuper;
@@ -434,7 +480,7 @@ export default function RentabilityAnalysisTab({
 
     const profitabilityData = useMemo(() => {
         if (!selectedPeriod || monthlyProcessedClientAnalysis.length === 0) {
-            return { clientAnalysis: [], summary: { totalIncome: 0, totalLaborCost: 0, totalMargin: 0, totalRealMargin: 0, totalHours: 0, totalRealProfitPercentage: 0 } };
+            return { clientAnalysis: [], summary: { ...EMPTY_SUMMARY } };
         }
 
         const clientMap = new Map(clients.map(c => [c.id, c]));
@@ -494,6 +540,7 @@ export default function RentabilityAnalysisTab({
             
             // Calcular cash vs non-cash por servicio individual, no por cliente
             const clientSchedules = periodSchedules.filter(s => s.client_id === client.clientId);
+            const clientServiceHoursTotal = clientSchedules.reduce((total, s) => total + hoursFromSchedule(s), 0);
             
             clientSchedules.forEach(schedule => {
                 const clientData = clientMap.get(schedule.client_id);
@@ -503,27 +550,12 @@ export default function RentabilityAnalysisTab({
                 const priceData = getPriceForSchedule(schedule, clientData);
                 const { base: netIncome } = calculateGST(priceData.rawAmount, priceData.gstType);
                 
-                // Calcular costo laboral proporcional para este servicio
-                // Calcular horas desde el string local directamente (sin agregar Z)
-                const parseLocalDt = (dtStr) => {
-                    // "2026-06-25T14:15:00.000" → parse as local time
-                    const clean = dtStr.replace('Z','');
-                    const [datePart, timePart] = clean.split('T');
-                    const [y,mo,d] = datePart.split('-').map(Number);
-                    const [h,mi,s] = (timePart||'00:00:00').split(':').map(Number);
-                    return new Date(y, mo-1, d, h, mi, s||0);
-                };
-                const serviceHours = (() => {
-                     if (schedule.cleaner_schedules && Array.isArray(schedule.cleaner_schedules)) {
-                         return schedule.cleaner_schedules.reduce((total, cs) => {
-                             return total + ((parseLocalDt(cs.end_time) - parseLocalDt(cs.start_time)) / (1000 * 60 * 60));
-                         }, 0);
-                     } else {
-                         return (parseLocalDt(schedule.end_time) - parseLocalDt(schedule.start_time)) / (1000 * 60 * 60);
-                     }
-                 })();
-                
-                const serviceLaborCost = client.totalHours > 0 ? (serviceHours / client.totalHours) * client.totalLaborCost : 0;
+                // Costo laboral del servicio repartido sobre las horas de los servicios del cliente:
+                // la suma de las partes cierra exactamente con el costo laboral del cliente.
+                const serviceHours = hoursFromSchedule(schedule);
+                const serviceLaborCost = clientServiceHoursTotal > 0
+                    ? (serviceHours / clientServiceHoursTotal) * client.totalLaborCost
+                    : 0;
                 const serviceMargin = netIncome - serviceLaborCost;
                 
                 if (effectivePaymentMethod === 'cash') {
@@ -569,7 +601,16 @@ export default function RentabilityAnalysisTab({
         summary.invoiceNetMargin = summary.invoiceMargin - summary.invoiceFixedCosts;
         summary.cashProfitability = summary.cashIncome > 0 ? (summary.cashNetMargin / summary.cashIncome) * 100 : 0;
         summary.invoiceProfitability = summary.nonCashIncome > 0 ? (summary.invoiceNetMargin / summary.nonCashIncome) * 100 : 0;
-        const totalServices = sortedClientAnalysis.reduce((sum, client) => sum + (client.serviceCount || 0), 0);
+        // Clientes desactivados: no se muestran en la tabla pero sí cuentan en los totales
+        const hiddenInactive = monthlyProcessedClientAnalysis.filter(client => clientMap.get(client.clientId)?.active === false);
+        summary.hiddenInactiveCount = hiddenInactive.length;
+        summary.hiddenInactiveIncome = hiddenInactive.reduce((sum, c) => sum + c.totalIncome, 0);
+        summary.hiddenInactiveLabor = hiddenInactive.reduce((sum, c) => sum + c.totalLaborCost, 0);
+        summary.hiddenInactiveRealMargin = hiddenInactive.reduce((sum, c) => sum + (includeSuper ? c.realMarginWithSuper : c.realMargin), 0);
+
+        // El total del pie incluye a todos los clientes del período (también los ocultos),
+        // por eso el promedio por servicio usa ese mismo universo.
+        const totalServices = monthlyProcessedClientAnalysis.reduce((sum, client) => sum + (client.serviceCount || 0), 0);
         summary.totalRealMarginPerService = totalServices > 0 ? summary.totalRealMargin / totalServices : 0;
         summary.totalRealMarginPerServiceWithSuper = totalServices > 0 ? summary.totalRealMarginWithSuper / totalServices : 0;
 
@@ -585,9 +626,11 @@ export default function RentabilityAnalysisTab({
         
         try {
             const existingCosts = allFixedCosts.filter(fc => fc.period === selectedMonth);
-            
-            if (existingCosts && existingCosts.length > 0) {
-                await FixedCost.update(existingCosts[0].id, {
+            const newestCost = existingCosts.reduce((latest, record) =>
+                (record.created_date || '') > (latest.created_date || '') ? record : latest, existingCosts[0]);
+
+            if (newestCost) {
+                await FixedCost.update(newestCost.id, {
                     amount: parseFloat(fixedCostInput) || 0
                 });
             } else {
@@ -944,7 +987,13 @@ export default function RentabilityAnalysisTab({
                 </CardContent>
             </Card>
 
-            {selectedPeriod && (
+            {selectedPeriod && isLoadingPeriod && (
+                <div className="p-10 flex items-center justify-center">
+                    <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-700"></div>
+                </div>
+            )}
+
+            {selectedPeriod && !isLoadingPeriod && (
                 <>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                         <Card className="shadow-lg border border-emerald-200/60 bg-gradient-to-br from-emerald-50 to-white">
@@ -1210,6 +1259,18 @@ export default function RentabilityAnalysisTab({
                         </CardContent>
                     </Card>
 
+                    {profitabilityData.summary.hiddenInactiveCount > 0 && (
+                        <div className="flex items-start gap-3 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
+                            <EyeOff className="w-4 h-4 text-slate-400 flex-shrink-0 mt-0.5" />
+                            <span>
+                                Los totales incluyen <strong>{profitabilityData.summary.hiddenInactiveCount} cliente(s) desactivado(s)</strong> que no se muestran en la tabla:
+                                ingresos ${profitabilityData.summary.hiddenInactiveIncome.toFixed(2)} ·
+                                costo laboral ${profitabilityData.summary.hiddenInactiveLabor.toFixed(2)} ·
+                                margen neto ${profitabilityData.summary.hiddenInactiveRealMargin.toFixed(2)}.
+                            </span>
+                        </div>
+                    )}
+
                     <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white">
                         <Table>
                             <TableHeader className="sticky top-0 bg-slate-100/95 backdrop-blur-sm z-10 border-b-2 border-slate-200">
@@ -1435,10 +1496,14 @@ export default function RentabilityAnalysisTab({
                                                             ${rmps.toFixed(2)}
                                                         </TableCell>
                                                         <TableCell className={`text-right font-bold ${rpp > 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-                                                            <div className="flex items-center justify-end gap-2">
-                                                                {rpp > 0 ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
-                                                                <span className="text-base">{rpp.toFixed(1)}%</span>
-                                                            </div>
+                                                            {rpp === null ? (
+                                                                <span className="text-xs font-medium text-slate-400">Sin ingresos</span>
+                                                            ) : (
+                                                                <div className="flex items-center justify-end gap-2">
+                                                                    {rpp > 0 ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
+                                                                    <span className="text-base">{rpp.toFixed(1)}%</span>
+                                                                </div>
+                                                            )}
                                                         </TableCell>
                                                     </>);
                                                 })()}

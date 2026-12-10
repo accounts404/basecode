@@ -1,28 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Client } from '@/entities/Client';
-import { WorkEntry } from '@/entities/WorkEntry';
 import { FixedCost } from '@/entities/FixedCost';
 import { PricingThreshold } from '@/entities/PricingThreshold';
-import { Schedule } from '@/entities/Schedule';
 import { User } from '@/entities/User';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Activity } from 'lucide-react';
+import { fetchAllPages } from '@/lib/rentabilidadData';
 import RentabilityAnalysisTab from '../components/rentabilidad/RentabilityAnalysisTab';
 import PricingFrequencyTab from '../components/rentabilidad/PricingFrequencyTab';
 import SuperannuationTab from '../components/rentabilidad/SuperannuationTab';
-import { extractDateOnly } from '@/components/utils/priceCalculations';
-
-const isExcludedMonth = (dateString) => {
-  if (!dateString) return false;
-  const dateOnly = extractDateOnly(dateString);
-  return dateOnly && (dateOnly.startsWith('2025-08') || dateOnly.startsWith('2025-09'));
-};
 
 export default function RentabilidadPage() {
     const [clients, setClients] = useState([]);
-    const [allWorkEntries, setAllWorkEntries] = useState([]);
-    const [allSchedules, setAllSchedules] = useState([]);
     const [allFixedCosts, setAllFixedCosts] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -33,49 +23,24 @@ export default function RentabilidadPage() {
 
     const queryClient = useQueryClient();
 
-    const loadAllRecords = async (entity, sortField = '-created_date') => {
-        const BATCH_SIZE = 500;
-        const seenIds = new Set();
-        let allRecords = [];
-        let skip = 0;
-
-        while (true) {
-            const batch = await entity.list(sortField, BATCH_SIZE, skip);
-            const batchArray = Array.isArray(batch) ? batch : [];
-            // Deduplicar por ID para evitar duplicados por orden inestable en paginación
-            for (const record of batchArray) {
-                if (!seenIds.has(record.id)) {
-                    seenIds.add(record.id);
-                    allRecords.push(record);
-                }
-            }
-            if (batchArray.length < BATCH_SIZE) break;
-            skip += BATCH_SIZE;
-        }
-
-        return allRecords;
-    };
+    // Paginación por cursor: la paginación por saltos perdía registros cuando varios
+    // comparten la misma fecha de creación (clientes activos desaparecían del análisis).
+    const loadAllRecords = async (entity) => fetchAllPages(entity, {});
 
     const { data: rentabilidadData, isLoading: isLoadingQuery, isError: isQueryError } = useQuery({
-        queryKey: ['rentabilidadGlobal'],
+        queryKey: ['rentabilidad-base'],
         queryFn: async () => {
-            const [clientsData, workEntriesData, thresholdsData, schedulesData, fixedCostsData] = await Promise.all([
-                loadAllRecords(Client, '-created_date'),
-                loadAllRecords(WorkEntry, '-created_date'),
-                loadAllRecords(PricingThreshold, '-created_date'),
-                loadAllRecords(Schedule, '-created_date'),
-                loadAllRecords(FixedCost, '-created_date'),
+            const [clientsData, thresholdsData, fixedCostsData] = await Promise.all([
+                loadAllRecords(Client),
+                loadAllRecords(PricingThreshold),
+                loadAllRecords(FixedCost),
             ]);
 
-            const filteredWorkEntries = (workEntriesData || []).filter(e => !isExcludedMonth(e.work_date));
-            const filteredSchedules = (schedulesData || []).filter(s => !isExcludedMonth(s.start_time));
             const trainingClient = (clientsData || []).find(c => c.name === 'TRAINING' || c.client_type === 'training');
 
             return {
                 clientsData: clientsData || [],
-                filteredWorkEntries,
                 thresholdsData: thresholdsData || [],
-                filteredSchedules,
                 fixedCostsData: fixedCostsData || [],
                 trainingClientId: trainingClient?.id || null,
             };
@@ -87,9 +52,7 @@ export default function RentabilidadPage() {
     useEffect(() => {
         if (rentabilidadData) {
             setClients(rentabilidadData.clientsData);
-            setAllWorkEntries(rentabilidadData.filteredWorkEntries);
             setPricingThresholds(rentabilidadData.thresholdsData);
-            setAllSchedules(rentabilidadData.filteredSchedules);
             setAllFixedCosts(rentabilidadData.fixedCostsData);
             setTrainingClientId(rentabilidadData.trainingClientId);
         }
@@ -101,7 +64,7 @@ export default function RentabilidadPage() {
     }, [isLoadingQuery, isQueryError]);
 
     const loadAllInitialData = () => {
-        queryClient.invalidateQueries({ queryKey: ['rentabilidadGlobal'] });
+        queryClient.invalidateQueries({ queryKey: ['rentabilidad-base'] });
     };
 
     useEffect(() => {
@@ -151,8 +114,6 @@ export default function RentabilidadPage() {
                     <TabsContent value="monthly" className="space-y-6">
                         <RentabilityAnalysisTab 
                             clients={clients}
-                            allWorkEntries={allWorkEntries}
-                            allSchedules={allSchedules}
                             allFixedCosts={allFixedCosts}
                             trainingClientId={trainingClientId}
                             sortColumn={sortColumn}
@@ -170,7 +131,7 @@ export default function RentabilidadPage() {
                     </TabsContent>
 
                     <TabsContent value="superannuation" className="space-y-6">
-                        <SuperannuationTab allWorkEntries={allWorkEntries} allSchedules={allSchedules} />
+                        <SuperannuationTab />
                     </TabsContent>
                 </Tabs>
             </div>

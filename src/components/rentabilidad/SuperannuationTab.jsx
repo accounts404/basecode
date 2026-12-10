@@ -2,8 +2,11 @@ import React, { useState, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { TrendingUp, DollarSign, AlertCircle, ChevronDown, ChevronUp, Users, CheckCircle2, XCircle, Calendar } from 'lucide-react';
-import { format, parseISO, subMonths } from 'date-fns';
+import { format, parseISO, subMonths, addMonths } from 'date-fns';
 import { es } from 'date-fns/locale';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { base44 } from '@/api/base44Client';
+import { fetchAllPages } from '@/lib/rentabilidadData';
 
 const SUPER_RATE = 0.12;
 
@@ -49,11 +52,35 @@ function buildRevenueByMonth(allSchedules) {
     return byMonth;
 }
 
-export default function SuperannuationTab({ allWorkEntries, allSchedules }) {
+export default function SuperannuationTab() {
     const [expandedMonth, setExpandedMonth] = useState(null);
     const [expandedView, setExpandedView] = useState('activity'); // 'activity' | 'cleaners'
-    const [dateFrom, setDateFrom] = useState('');
+    // Por defecto se cargan los últimos 12 meses (filtrado en el servidor)
+    const [dateFrom, setDateFrom] = useState(() => format(subMonths(new Date(), 11), 'yyyy-MM'));
     const [dateTo, setDateTo] = useState('');
+
+    const rangeStartMonth = dateFrom || '2025-04';
+    const rangeEndMonth = dateTo || format(new Date(), 'yyyy-MM');
+
+    const { data: periodData, isLoading } = useQuery({
+        queryKey: ['rentabilidad-super', rangeStartMonth, rangeEndMonth],
+        queryFn: async () => {
+            const fromDate = `${rangeStartMonth}-01`;
+            const [endYear, endMonth] = rangeEndMonth.split('-').map(Number);
+            const toExclusive = format(addMonths(new Date(endYear, endMonth - 1, 1), 1), 'yyyy-MM-dd');
+            const [entries, schedules] = await Promise.all([
+                fetchAllPages(base44.entities.WorkEntry, { work_date: { $gte: fromDate, $lt: toExclusive } }),
+                fetchAllPages(base44.entities.Schedule, { start_time: { $gte: `${fromDate}T00:00:00`, $lt: `${toExclusive}T00:00:00` } }),
+            ]);
+            return { workEntries: entries, schedules };
+        },
+        staleTime: 5 * 60 * 1000,
+        refetchOnWindowFocus: false,
+        placeholderData: keepPreviousData,
+    });
+
+    const allWorkEntries = periodData?.workEntries || [];
+    const allSchedules = periodData?.schedules || [];
 
     const revenueByMonth = useMemo(() => buildRevenueByMonth(allSchedules || []), [allSchedules]);
 
@@ -190,6 +217,14 @@ export default function SuperannuationTab({ allWorkEntries, allSchedules }) {
                 </CardContent>
             </Card>
 
+            {isLoading && (
+                <div className="p-10 flex items-center justify-center">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                </div>
+            )}
+
+            {!isLoading && (
+            <>
             {/* Summary cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 <Card className="border-slate-200">
@@ -416,6 +451,8 @@ export default function SuperannuationTab({ allWorkEntries, allSchedules }) {
                     </div>
                 </CardContent>
             </Card>
+            </>
+            )}
         </div>
     );
 }
