@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Textarea } from '@/components/ui/textarea';
 import { calculateTotalIncomeFromBreakdown, mergeRevenueBreakdowns } from '@/components/utils/priceCalculations';
 import { getPriceForSchedule, calculateGST, isDateInRange, extractDateOnly } from '@/components/utils/priceCalculations';
+import ClientServiceBreakdown from '@/components/rentabilidad/ClientServiceBreakdown';
 
 // FIX #4: usar base44 SDK en lugar de imports legacy
 const FixedCost = base44.entities.FixedCost;
@@ -1570,92 +1571,14 @@ export default function RentabilityAnalysisTab({
                                                 <TableRow>
                                                     <TableCell colSpan={colSpanCount} className="bg-slate-50 p-6">
                                                         <div className="space-y-6">
-                                                            {/* Servicios Facturados */}
-                                                            <div>
-                                                                <h4 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
-                                                                    <Calendar className="w-4 h-4 text-blue-600" />
-                                                                    Servicios Facturados ({clientSchedules.length})
-                                                                </h4>
-                                                                {clientSchedules.length > 0 ? (
-                                                                    <div className="border border-slate-200 rounded-lg overflow-hidden bg-white">
-                                                                        <Table>
-                                                                            <TableHeader className="bg-slate-100">
-                                                                                <TableRow>
-                                                                                    <TableHead className="text-xs">Fecha</TableHead>
-                                                                                    <TableHead className="text-xs">Hora</TableHead>
-                                                                                    <TableHead className="text-xs">Limpiadores</TableHead>
-                                                                                    <TableHead className="text-right text-xs">Valor</TableHead>
-                                                                                    <TableHead className="text-right text-xs">Horas</TableHead>
-                                                                                    <TableHead className="text-xs">GST</TableHead>
-                                                                                    <TableHead className="text-xs">Pago</TableHead>
-                                                                                </TableRow>
-                                                                            </TableHeader>
-                                                                            <TableBody>
-                                                                                {[...clientSchedules].sort((a, b) => new Date(b.start_time) - new Date(a.start_time)).map((schedule) => {
-                                                                                   const priceData = getPriceForSchedule(schedule, client);
-                                                                                   const { base: netIncome } = calculateGST(priceData.rawAmount, priceData.gstType);
-                                                                                   const serviceHours = (() => {
-                                                                                        if (schedule.cleaner_schedules && Array.isArray(schedule.cleaner_schedules)) {
-                                                                                            return schedule.cleaner_schedules.reduce((total, cs) => {
-                                                                                                const start = new Date(cs.start_time.endsWith('Z') ? cs.start_time : `${cs.start_time}Z`);
-                                                                                                const end = new Date(cs.end_time.endsWith('Z') ? cs.end_time : `${cs.end_time}Z`);
-                                                                                                return total + ((end - start) / (1000 * 60 * 60));
-                                                                                            }, 0);
-                                                                                        } else {
-                                                                                            const start = new Date(schedule.start_time.endsWith('Z') ? schedule.start_time : `${schedule.start_time}Z`);
-                                                                                            const end = new Date(schedule.end_time.endsWith('Z') ? schedule.end_time : `${schedule.end_time}Z`);
-                                                                                            return (end - start) / (1000 * 60 * 60);
-                                                                                        }
-                                                                                    })();
-                                                                                    const paymentMethod = schedule.billed_payment_method_snapshot || client?.payment_method || 'N/A';
-                                                                                    
-                                                                                    // Extraer solo la fecha y parsear en hora local (evitar desfase UTC)
-                                                                                    const serviceDate = extractDateOnly(schedule.start_time);
-                                                                                    const [year, month, day] = serviceDate.split('-');
-                                                                                    const localDate = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
-
-                                                                                    // Los start_time/end_time están almacenados en hora local (sin Z),
-                                                                                    // leer la hora directamente del string para evitar conversión UTC
-                                                                                    const fmtLocalTime = (dtStr) => {
-                                                                                        // dtStr format: "2026-06-25T14:15:00.000" — hora ya en Melbourne
-                                                                                        const timePart = dtStr.substring(11, 16); // "14:15"
-                                                                                        return timePart;
-                                                                                    };
-                                                                                    // Usar la fecha directamente del string (ya en hora local)
-                                                                                    const [my, mm, md] = schedule.start_time.substring(0, 10).split('-');
-                                                                                    const melbLocalDate = new Date(parseInt(my), parseInt(mm) - 1, parseInt(md));
-
-                                                                                   return (
-                                                                                       <TableRow key={schedule.id} className="text-xs hover:bg-slate-50">
-                                                                                           <TableCell>{format(melbLocalDate, 'd MMM yyyy', { locale: es })}</TableCell>
-                                                                                           <TableCell className="text-slate-600">
-                                                                                               {fmtLocalTime(schedule.start_time)} - {fmtLocalTime(schedule.end_time)}
-                                                                                           </TableCell>
-                                                                                            <TableCell className="text-slate-700">{schedule.cleaner_ids?.length || 0}</TableCell>
-                                                                                            <TableCell className="text-right font-bold text-green-700">${netIncome.toFixed(2)}</TableCell>
-                                                                                            <TableCell className="text-right">{serviceHours.toFixed(2)}h</TableCell>
-                                                                                            <TableCell>
-                                                                                                <Badge variant="outline" className="text-[10px] px-1 py-0">
-                                                                                                    {priceData.gstType === 'inclusive' ? 'Inc' : priceData.gstType === 'exclusive' ? 'Exc' : 'N/A'}
-                                                                                                </Badge>
-                                                                                            </TableCell>
-                                                                                            <TableCell>
-                                                                                                <Badge variant="outline" className="text-[10px] px-1 py-0">
-                                                                                                    {paymentMethod === 'cash' ? '💵' : '📄'}
-                                                                                                </Badge>
-                                                                                            </TableCell>
-                                                                                        </TableRow>
-                                                                                    );
-                                                                                })}
-                                                                            </TableBody>
-                                                                        </Table>
-                                                                    </div>
-                                                                ) : (
-                                                                    <div className="text-center py-4 text-slate-500 text-xs border border-slate-200 rounded-lg bg-white">
-                                                                        No hay servicios facturados
-                                                                    </div>
-                                                                )}
-                                                            </div>
+                                                            {/* Rentabilidad por Servicio */}
+                                                            <ClientServiceBreakdown
+                                                                client={client}
+                                                                row={data}
+                                                                schedules={clientSchedules}
+                                                                workEntries={clientWorkEntries}
+                                                                includeSuper={includeSuper}
+                                                            />
 
                                                             {/* Work Entries */}
                                                             <div>
