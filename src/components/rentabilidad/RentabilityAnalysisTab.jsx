@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { base44 } from '@/api/base44Client';
 import { format, startOfMonth, endOfMonth, endOfDay, startOfDay, subMonths, addMonths, addDays } from "date-fns";
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
-import { EXCLUDED_MONTHS, isExcludedMonth, fetchAllPages, hoursFromSchedule } from '@/lib/rentabilidadData';
+import { EXCLUDED_MONTHS, isExcludedMonth, fetchAllPages, hoursFromSchedule, classifyWorkEntry } from '@/lib/rentabilidadData';
 import { es } from "date-fns/locale";
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -267,21 +267,24 @@ export default function RentabilityAnalysisTab({
                 clientData[clientId].serviceCount += 1;
             });
 
+            // Entrenamiento: se clasifica por actividad, así cuenta tanto el sistema antiguo
+            // (cliente TRAINING) como los bloques nuevos de entrenamiento.
             let trainingHours = 0;
             let trainingAmount = 0;
             allWorkEntries.forEach(entry => {
-                if (entry.client_id === trainingClientId && 
-                    isDateInRange(entry.work_date, periodStart, periodEnd)) {
-                    trainingHours += entry.hours || 0;
-                    trainingAmount += entry.total_amount || 0;
-                }
+                if (!isDateInRange(entry.work_date, periodStart, periodEnd)) return;
+                if (classifyWorkEntry(entry, clientMap.get(entry.client_id)) !== 'entrenamiento') return;
+                trainingHours += entry.hours || 0;
+                trainingAmount += entry.total_amount || 0;
             });
             setMonthlyTrainingCost({ hours: trainingHours, amount: trainingAmount });
 
-            const periodWorkEntries = allWorkEntries.filter(e => 
-                isDateInRange(e.work_date, periodStart, periodEnd) &&
-                e.activity !== 'training'
-            );
+            // Solo entradas de cliente u operativas: supervisión y entrenamiento van a gasto fijo
+            const periodWorkEntries = allWorkEntries.filter(e => {
+                if (!isDateInRange(e.work_date, periodStart, periodEnd)) return false;
+                const kind = classifyWorkEntry(e, clientMap.get(e.client_id));
+                return kind === 'cliente' || kind === 'operativo';
+            });
 
             periodWorkEntries.forEach(entry => {
                 const clientId = entry.client_id;
@@ -318,8 +321,9 @@ export default function RentabilityAnalysisTab({
                 })
                 .reduce((sum, c) => sum + c.totalLaborCost, 0);
             // Supervisión: costo operativo no atado a ningún cliente (pago del supervisor)
-            const supervisionCost = periodWorkEntries
-                .filter(e => e.is_supervision)
+            const supervisionCost = allWorkEntries
+                .filter(e => isDateInRange(e.work_date, periodStart, periodEnd) &&
+                    classifyWorkEntry(e, clientMap.get(e.client_id)) === 'supervision')
                 .reduce((sum, e) => sum + (e.total_amount || 0), 0);
             const periodOperationalCost = opClientCost + supervisionCost;
 
@@ -405,54 +409,40 @@ export default function RentabilityAnalysisTab({
 
     const monthlyOperationalCosts = useMemo(() => {
         if (!selectedPeriod) return 0;
-        
-        const operationalCostEntries = allWorkEntries.filter(entry => {
-            const client = clients.find(c => c.id === entry.client_id);
-            return client?.client_type === 'operational_cost' && 
-                   isDateInRange(entry.work_date, selectedPeriod.start, selectedPeriod.end);
-        });
-        // Supervisión: costo operativo no atado a ningún cliente
-        const supervisionEntries = allWorkEntries.filter(entry =>
-            entry.is_supervision && isDateInRange(entry.work_date, selectedPeriod.start, selectedPeriod.end)
-        );
-        return operationalCostEntries.reduce((sum, entry) => sum + (entry.total_amount || 0), 0)
-             + supervisionEntries.reduce((sum, entry) => sum + (entry.total_amount || 0), 0);
+
+        // Clientes operativos + supervisión (el entrenamiento va en su propia tarjeta)
+        const byId = new Map(clients.map(c => [c.id, c]));
+        return allWorkEntries.reduce((sum, entry) => {
+            if (!isDateInRange(entry.work_date, selectedPeriod.start, selectedPeriod.end)) return sum;
+            const kind = classifyWorkEntry(entry, byId.get(entry.client_id));
+            if (kind !== 'operativo' && kind !== 'supervision') return sum;
+            return sum + (entry.total_amount || 0);
+        }, 0);
     }, [allWorkEntries, clients, selectedPeriod]);
 
     const monthlyOperationalCostsDetails = useMemo(() => {
         if (!selectedPeriod) return [];
-        
-        const operationalCostEntries = allWorkEntries.filter(entry => {
-            const client = clients.find(c => c.id === entry.client_id);
-            return client?.client_type === 'operational_cost' && 
-                   isDateInRange(entry.work_date, selectedPeriod.start, selectedPeriod.end);
-        });
 
+        const byId = new Map(clients.map(c => [c.id, c]));
         const costsByClient = {};
-        operationalCostEntries.forEach(entry => {
-            if (!costsByClient[entry.client_id]) {
-                costsByClient[entry.client_id] = {
-                    clientId: entry.client_id,
-                    clientName: entry.client_name,
+        allWorkEntries.forEach(entry => {
+            if (!isDateInRange(entry.work_date, selectedPeriod.start, selectedPeriod.end)) return;
+            const kind = classifyWorkEntry(entry, byId.get(entry.client_id));
+            if (kind !== 'operativo' && kind !== 'supervision') return;
+
+            // La supervisión se agrupa como un único costo operativo no atado a cliente
+            const key = kind === 'supervision' ? '__supervision__' : entry.client_id;
+            if (!costsByClient[key]) {
+                costsByClient[key] = {
+                    clientId: key,
+                    clientName: kind === 'supervision' ? 'Supervisión (costo operativo)' : entry.client_name,
                     totalHours: 0,
                     totalLaborCost: 0
                 };
             }
-            costsByClient[entry.client_id].totalHours += entry.hours || 0;
-            costsByClient[entry.client_id].totalLaborCost += entry.total_amount || 0;
+            costsByClient[key].totalHours += entry.hours || 0;
+            costsByClient[key].totalLaborCost += entry.total_amount || 0;
         });
-        // Supervisión: agrupada como un único costo operativo no atado a cliente
-        const supervisionEntries = allWorkEntries.filter(entry =>
-            entry.is_supervision && isDateInRange(entry.work_date, selectedPeriod.start, selectedPeriod.end)
-        );
-        if (supervisionEntries.length > 0) {
-            costsByClient['__supervision__'] = {
-                clientId: '__supervision__',
-                clientName: 'Supervisión (costo operativo)',
-                totalHours: supervisionEntries.reduce((s, e) => s + (e.hours || 0), 0),
-                totalLaborCost: supervisionEntries.reduce((s, e) => s + (e.total_amount || 0), 0)
-            };
-        }
 
         return Object.values(costsByClient);
     }, [allWorkEntries, clients, selectedPeriod]);

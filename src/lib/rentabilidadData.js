@@ -34,6 +34,20 @@ export const parseLocalDateTime = (dtStr) => {
     return new Date(y, mo - 1, d, h, mi, s || 0);
 };
 
+/**
+ * Clasifica una entrada de trabajo para los reportes de rentabilidad.
+ * Prioridad: entrenamiento > supervisión > cliente operativo > cliente normal.
+ * Se basa en la actividad (no en el cliente) para que funcione igual con el sistema
+ * antiguo (cliente TRAINING) y con los bloques nuevos de supervisión/entrenamiento.
+ */
+export const classifyWorkEntry = (entry, client) => {
+    const activity = entry?.activity;
+    if (activity === 'training' || activity === 'entrenamiento') return 'entrenamiento';
+    if (activity === 'supervision' || entry?.is_supervision) return 'supervision';
+    if (client?.client_type === 'operational_cost') return 'operativo';
+    return 'cliente';
+};
+
 /** Horas de un servicio según los horarios de sus limpiadores */
 export const hoursFromSchedule = (schedule) => {
     if (!schedule) return 0;
