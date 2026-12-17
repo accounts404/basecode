@@ -172,7 +172,7 @@ export default function AumentoClientesPage() {
     const [newListName, setNewListName] = useState('');
     const [creating, setCreating] = useState(false);
 
-    const [startDate] = useState(new Date('2025-04-01T00:00:00Z'));
+    const [startDate, setStartDate] = useState(new Date('2025-04-01T00:00:00Z'));
     const [endDate, setEndDate] = useState(() => {
         const today = new Date();
         return endOfMonth(subMonths(today, 1));
@@ -253,6 +253,7 @@ export default function AumentoClientesPage() {
         const clientMap = new Map(activeClients.map(c => [c.id, c]));
 
         const cumulativeIncomeDetailMap = new Map();
+        const invoicedServiceCount = new Map();
         const invoicedSchedulesCumulative = allSchedules.filter(schedule => {
             return isDateInRange(schedule.start_time, startDate, endDate) && 
                    schedule.xero_invoiced === true &&
@@ -265,6 +266,7 @@ export default function AumentoClientesPage() {
             if (!client) return;
 
             const clientId = client.id;
+            invoicedServiceCount.set(clientId, (invoicedServiceCount.get(clientId) || 0) + 1);
             let currentClientCumulativeBreakdown = cumulativeIncomeDetailMap.get(clientId) || {};
 
             const priceData = getPriceForSchedule(schedule, client);
@@ -377,6 +379,8 @@ export default function AumentoClientesPage() {
         const cumulativeFixedCostPerHourOverall = overallCumulativeTotalHours > 0 ? 
             totalFixedCostsWithTraining / overallCumulativeTotalHours : 0;
 
+        const targetDecimal = targetProfitPercentage / 100;
+
         const clientAnalysis = Object.values(cumulativeClientProfitability).map(data => {
             const margin = data.totalIncome - data.totalLaborCost;
             const distributedFixedCost = data.totalHours * cumulativeFixedCostPerHourOverall;
@@ -387,24 +391,25 @@ export default function AumentoClientesPage() {
             const fixedCostPerHour = data.totalHours > 0 ? distributedFixedCost / data.totalHours : 0;
             const currentRealProfitPercentage = data.totalIncome > 0 ? (realMargin / data.totalIncome) * 100 : (realMargin < 0 ? -100 : 0);
 
-            const targetDecimal = targetProfitPercentage / 100;
-            let adjustmentNeeded = 0;
-            let newTotalIncome = data.totalIncome;
-            let adjustmentPercentage = 0;
+            // Servicios facturados en el período: base para repartir el ajuste por servicio
+            const billedServices = invoicedServiceCount.get(data.clientId) || 0;
+            const serviceCount = billedServices > 0 ? billedServices : data.serviceCount;
 
-            if (targetDecimal < 1 && data.totalIncome > 0) {
-                adjustmentNeeded = (data.totalIncome * targetDecimal - realMargin) / (1 - targetDecimal);
-                newTotalIncome = data.totalIncome + adjustmentNeeded;
-                adjustmentPercentage = data.totalIncome > 0 ? (adjustmentNeeded / data.totalIncome) * 100 : 0;
-            }
+            // Precio que deja el margen objetivo sobre el costo real por servicio
+            const costPerService = serviceCount > 0 ? (data.totalLaborCost + distributedFixedCost) / serviceCount : 0;
+            const suggestedPrice = targetDecimal < 1 ? costPerService / (1 - targetDecimal) : costPerService;
 
             const currentPriceBase = calculateGST(data.currentServicePrice || 0, data.gstType).base;
-            const adjustmentPerService = data.serviceCount > 0 ? adjustmentNeeded / data.serviceCount : 0;
+            const adjustmentPerService = Math.max(0, suggestedPrice - currentPriceBase);
             const newServicePriceBase = currentPriceBase + adjustmentPerService;
             const adjustmentPerServicePercentage = currentPriceBase > 0 ? (adjustmentPerService / currentPriceBase) * 100 : 0;
+            const adjustmentNeeded = adjustmentPerService * serviceCount;
+            const newTotalIncome = data.totalIncome + adjustmentNeeded;
+            const adjustmentPercentage = data.totalIncome > 0 ? (adjustmentNeeded / data.totalIncome) * 100 : 0;
 
             return {
                 ...data,
+                serviceCount,
                 margin,
                 distributedFixedCost,
                 realMargin,
@@ -414,24 +419,22 @@ export default function AumentoClientesPage() {
                 fixedCostPerHour,
                 currentRealProfitPercentage,
                 targetProfitPercentage,
-                adjustmentNeeded: adjustmentNeeded > 0 ? adjustmentNeeded : 0,
+                adjustmentNeeded,
                 newTotalIncome,
-                adjustmentPercentage: adjustmentNeeded > 0 ? adjustmentPercentage : 0,
+                adjustmentPercentage,
                 currentPriceBase,
-                adjustmentPerService: adjustmentNeeded > 0 ? adjustmentPerService : 0,
+                adjustmentPerService,
                 newServicePriceBase,
-                adjustmentPerServicePercentage: adjustmentNeeded > 0 ? adjustmentPerServicePercentage : 0,
+                adjustmentPerServicePercentage,
                 isBelowTarget: currentRealProfitPercentage < targetProfitPercentage,
             };
         })
         .filter(data => {
             const client = clientMap.get(data.clientId);
-            return client && client.active !== false && (data.totalHours > 0 || data.totalIncome > 0);
+            return client && client.active !== false && data.totalIncome > 0 && data.isBelowTarget;
         });
 
-        const clientsBelowTarget = clientAnalysis.filter(c => c.isBelowTarget);
-
-        return clientsBelowTarget;
+        return clientAnalysis;
 
     }, [clients, allWorkEntries, allSchedules, allFixedCosts, startDate, endDate, trainingClientId, targetProfitPercentage]);
 
@@ -584,14 +587,42 @@ export default function AumentoClientesPage() {
                                     Período de Análisis
                                 </Label>
                                 <div className="space-y-2">
-                                    <div className="flex items-center gap-2 text-sm text-slate-600">
-                                        <span className="font-medium">Desde:</span>
-                                        <span className="font-semibold text-slate-900">
-                                            {format(startDate, "d 'de' MMMM 'de' yyyy", { locale: es })}
-                                        </span>
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-sm font-medium text-slate-600 w-14">Desde:</span>
+                                        <Popover>
+                                            <PopoverTrigger asChild>
+                                                <Button
+                                                    variant="outline"
+                                                    className="w-full justify-start text-left font-normal border-slate-300 hover:border-blue-500"
+                                                >
+                                                    <Calendar className="mr-2 h-4 w-4 text-blue-600" />
+                                                    {format(startDate, "d 'de' MMMM 'de' yyyy", { locale: es })}
+                                                </Button>
+                                            </PopoverTrigger>
+                                            <PopoverContent className="w-auto p-0" align="start">
+                                                <CalendarPicker
+                                                    mode="single"
+                                                    selected={startDate}
+                                                    onSelect={(date) => date && setStartDate(date)}
+                                                    disabled={(date) => {
+                                                        const day = format(date, 'yyyy-MM-dd');
+                                                        if (day > format(new Date(), 'yyyy-MM-dd')) return true;
+                                                        if (day > format(endDate, 'yyyy-MM-dd')) return true;
+
+                                                        // EXCLUIR agosto y septiembre 2025
+                                                        const monthKey = format(date, 'yyyy-MM');
+                                                        if (monthKey === '2025-08' || monthKey === '2025-09') return true;
+
+                                                        return false;
+                                                    }}
+                                                    initialFocus
+                                                    locale={es}
+                                                />
+                                            </PopoverContent>
+                                        </Popover>
                                     </div>
                                     <div className="flex items-center gap-2">
-                                        <span className="text-sm font-medium text-slate-600">Hasta:</span>
+                                        <span className="text-sm font-medium text-slate-600 w-14">Hasta:</span>
                                         <Popover>
                                             <PopoverTrigger asChild>
                                                 <Button
@@ -608,11 +639,13 @@ export default function AumentoClientesPage() {
                                                     selected={endDate}
                                                     onSelect={(date) => date && setEndDate(date)}
                                                     disabled={(date) => {
-                                                        if (date > new Date() || date < startDate) return true;
+                                                        const day = format(date, 'yyyy-MM-dd');
+                                                        if (day > format(new Date(), 'yyyy-MM-dd')) return true;
+                                                        if (day < format(startDate, 'yyyy-MM-dd')) return true;
 
                                                         // EXCLUIR agosto y septiembre 2025
-                                                        const dateStr = format(date, 'yyyy-MM');
-                                                        if (dateStr === '2025-08' || dateStr === '2025-09') return true;
+                                                        const monthKey = format(date, 'yyyy-MM');
+                                                        if (monthKey === '2025-08' || monthKey === '2025-09') return true;
 
                                                         return false;
                                                     }}
