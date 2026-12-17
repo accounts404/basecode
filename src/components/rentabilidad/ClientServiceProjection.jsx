@@ -1,8 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { TrendingUp, TrendingDown, Target, DollarSign } from 'lucide-react';
+import { TrendingUp, TrendingDown, Target, DollarSign, ChevronDown } from 'lucide-react';
 
 const money = (v) => `${v < 0 ? '-' : ''}$${Math.abs(v || 0).toFixed(2)}`;
 const monthLabel = (m) => {
@@ -63,16 +63,29 @@ export default function ClientServiceProjection({ services, client, includeSuper
             gap10Pct: avgBilled > 0 ? (gap10 / avgBilled) * 100 : null,
             avgNet, avgIncome, windowNet,
             avgServicesPerMonth: window.length / monthly.length,
-            recent: window.slice(0, 6),
-            cost,
         };
     }, [services, client, includeSuper]);
+
+    // Se recuerda por cliente si el detalle quedó abierto
+    const storageKey = client?.id ? `rent-proj-open-${client.id}` : null;
+    const [open, setOpen] = useState(() => {
+        if (typeof window === 'undefined' || !storageKey) return false;
+        return window.localStorage.getItem(storageKey) === '1';
+    });
+
+    const toggle = () => {
+        const next = !open;
+        setOpen(next);
+        if (storageKey && typeof window !== 'undefined') {
+            window.localStorage.setItem(storageKey, next ? '1' : '0');
+        }
+    };
 
     if (!model) return null;
 
     const {
         label, monthly, avgCost, avgBilled, price10, gap10, gapEq, gap10Pct,
-        avgNet, avgIncome, windowNet, avgServicesPerMonth, recent, cost,
+        avgNet, avgIncome, windowNet, avgServicesPerMonth,
     } = model;
 
     const isGreen = avgNet > 0;
@@ -82,13 +95,36 @@ export default function ClientServiceProjection({ services, client, includeSuper
     const increasePct = avgNet < 0 && avgIncome > 0 ? (missingPerMonth / avgIncome) * 100 : null;
 
     return (
-        <div className="space-y-4">
+        <div className="border border-slate-200 rounded-lg bg-white overflow-hidden">
+            {/* Resumen en una línea: el detalle se abre a demanda */}
+            <button
+                type="button"
+                onClick={toggle}
+                className={`w-full px-4 py-2.5 flex items-center gap-3 text-left transition-colors ${isGreen ? 'bg-emerald-50 hover:bg-emerald-100' : 'bg-rose-50 hover:bg-rose-100'}`}
+            >
+                {isGreen
+                    ? <TrendingUp className="w-4 h-4 text-emerald-700 flex-shrink-0" />
+                    : <TrendingDown className="w-4 h-4 text-rose-700 flex-shrink-0" />}
+                <span className={`text-sm font-bold whitespace-nowrap ${isGreen ? 'text-emerald-800' : 'text-rose-800'}`}>
+                    {isGreen ? `Gana ${money(avgNet)}/mes` : `Pierde ${money(avgNet)}/mes`}
+                </span>
+                <span className="text-xs text-slate-600 truncate">
+                    {increasePct !== null
+                        ? `necesita +${increasePct.toFixed(1)}%${missingPerService ? ` (${money(missingPerService)}/servicio)` : ''}`
+                        : 'sin ingresos facturados'}
+                    {' · '}objetivo {money(price10)}/servicio
+                </span>
+                <span className="text-[11px] text-slate-500 ml-auto hidden lg:inline whitespace-nowrap">{label}</span>
+                <ChevronDown className={`w-4 h-4 text-slate-500 flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+            </button>
+
+            {open && (
+            <div className="p-4 space-y-4 border-t border-slate-200">
             {/* Comportamiento */}
             <div className="border border-slate-200 rounded-lg bg-white overflow-hidden">
-                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center gap-2 flex-wrap">
+                <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-2">
                     <Target className="w-4 h-4 text-blue-600" />
-                    <h4 className="text-sm font-bold text-slate-900">¿Cuándo llega a verde?</h4>
-                    <span className="text-xs text-slate-500">{label}</span>
+                    <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wide">Mes a mes</h4>
                 </div>
 
                 <div className="overflow-x-auto">
@@ -155,7 +191,7 @@ export default function ClientServiceProjection({ services, client, includeSuper
                 <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center gap-2 flex-wrap">
                     <DollarSign className="w-4 h-4 text-emerald-600" />
                     <h4 className="text-sm font-bold text-slate-900">Precio que deberías cobrar</h4>
-                    <span className="text-xs text-slate-500">por servicio, {label}</span>
+                    <span className="text-xs text-slate-500">por servicio</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
@@ -182,44 +218,9 @@ export default function ClientServiceProjection({ services, client, includeSuper
                     </div>
                 </div>
 
-                <div className="overflow-x-auto border-t border-slate-200">
-                    <Table>
-                        <TableHeader>
-                            <TableRow className="bg-white">
-                                <TableHead className="text-xs">Últimos servicios</TableHead>
-                                <TableHead className="text-right text-xs">Cobras</TableHead>
-                                <TableHead className="text-right text-xs">Equilibrio</TableHead>
-                                <TableHead className="text-right text-xs">Con 10%</TableHead>
-                                <TableHead className="text-right text-xs">Ajuste</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {recent.map(s => {
-                                const c = cost(s);
-                                const p10 = c / 0.9;
-                                const gap = p10 - s.income;
-                                const pct = s.income > 0 ? (gap / s.income) * 100 : null;
-                                const [y, m, d] = s.dateStr.split('-');
-                                return (
-                                    <TableRow key={s.id} className="text-xs">
-                                        <TableCell>
-                                            <span>{format(new Date(parseInt(y), parseInt(m) - 1, parseInt(d)), 'd MMM yyyy', { locale: es })}</span>
-                                            <span className="text-[10px] text-slate-500 ml-1">· {s.hours.toFixed(2)}h</span>
-                                        </TableCell>
-                                        <TableCell className="text-right text-emerald-700">{money(s.income)}</TableCell>
-                                        <TableCell className="text-right text-slate-700">{money(c)}</TableCell>
-                                        <TableCell className="text-right font-semibold text-blue-800">{money(p10)}</TableCell>
-                                        <TableCell className={`text-right font-semibold ${gap > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
-                                            {gap > 0 ? `+${money(gap)}` : money(gap)}
-                                            {pct !== null && <span className="text-[10px] ml-1">({pct > 0 ? '+' : ''}{pct.toFixed(1)}%)</span>}
-                                        </TableCell>
-                                    </TableRow>
-                                );
-                            })}
-                        </TableBody>
-                    </Table>
-                </div>
             </div>
+            </div>
+            )}
         </div>
     );
 }
