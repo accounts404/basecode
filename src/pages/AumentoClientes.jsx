@@ -289,10 +289,14 @@ export default function AumentoClientesPage() {
 
         // Solo trabajo de clientes: supervisión, entrenamiento y clientes operativos
         // se reparten como gasto fijo (mismo criterio que la página de Rentabilidad).
+        // El reparto usa las horas de TODOS los clientes con trabajo en el período
+        // (activos e inactivos): si solo se usaran las de los activos, ellos absorberían
+        // los gastos fijos del trabajo hecho para el resto.
+        const allClientsMap = new Map(clients.map(c => [c.id, c]));
         const cumulativeWorkEntries = allWorkEntries.filter(entry => {
             if (!isDateInRange(entry.work_date, startDate, endDate)) return false;
             if (entry.client_id === trainingClientId) return false;
-            const client = clientMap.get(entry.client_id);
+            const client = allClientsMap.get(entry.client_id);
             if (!client) return false;
             return classifyWorkEntry(entry, client) === 'cliente';
         });
@@ -313,7 +317,6 @@ export default function AumentoClientesPage() {
 
         // Entrenamiento, supervisión y clientes operativos: costos que no se cargan a
         // ningún cliente y se reparten entre las horas trabajadas de los clientes.
-        const allClientsMap = new Map(clients.map(c => [c.id, c]));
         let cumulativeTrainingAmount = 0;
         let cumulativeSupervisionAmount = 0;
         let cumulativeOperationalAmount = 0;
