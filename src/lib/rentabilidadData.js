@@ -20,7 +20,7 @@ export const fetchAllPages = async (entity, query) => {
         records.push(...(page?.items || []));
         cursor = page?.has_more ? page.next_cursor : null;
         guard += 1;
-    } while (cursor && guard < 40);
+    } while (cursor && guard < 100);
     return records;
 };
 

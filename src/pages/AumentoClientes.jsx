@@ -204,6 +204,21 @@ export default function AumentoClientesPage() {
         return allRecords;
     };
 
+    // Carga solo el período elegido: traer todo el historial agotaba el presupuesto
+    // de lectura de la app (decenas de miles de registros en cada visita).
+    const loadPeriodRecords = async (entity, query) => {
+        const records = [];
+        let cursor = null;
+        let guard = 0;
+        do {
+            const page = await entity.filter(query, { limit: 500, ...(cursor ? { cursor } : {}) });
+            records.push(...(page?.items || []));
+            cursor = page?.has_more ? page.next_cursor : null;
+            guard += 1;
+        } while (cursor && guard < 60);
+        return records;
+    };
+
     useEffect(() => {
         const loadData = async () => {
             setLoading(true);
@@ -211,8 +226,8 @@ export default function AumentoClientesPage() {
             try {
                 const [clientsData, workEntriesData, schedulesData, fixedCostsData, user] = await Promise.all([
                     loadAllRecords(Client, '-created_date'),
-                    loadAllRecords(WorkEntry, '-work_date'),
-                    loadAllRecords(Schedule, '-start_time'),
+                    loadPeriodRecords(WorkEntry, { work_date: { $gte: format(startDate, 'yyyy-MM-dd'), $lte: format(endDate, 'yyyy-MM-dd') } }),
+                    loadPeriodRecords(Schedule, { start_time: { $gte: `${format(startDate, 'yyyy-MM-dd')}T00:00:00`, $lte: `${format(endDate, 'yyyy-MM-dd')}T23:59:59.999` } }),
                     loadAllRecords(FixedCost, '-created_date'),
                     User.me()
                 ]);
@@ -246,7 +261,7 @@ export default function AumentoClientesPage() {
         };
 
         loadData();
-    }, []);
+    }, [startDate, endDate]);
 
     const clientPriceAnalysis = useMemo(() => {
         if (clients.length === 0 || allWorkEntries.length === 0 || allSchedules.length === 0) {

@@ -114,7 +114,7 @@ export default function RentabilityAnalysisTab({
 
     const periodKey = `${format(periodBounds.start, 'yyyy-MM-dd')}_${format(periodBounds.end, 'yyyy-MM-dd')}`;
 
-    const { data: periodData, isLoading: isLoadingPeriod } = useQuery({
+    const { data: periodData, isLoading: isLoadingPeriod, isError: isPeriodError } = useQuery({
         queryKey: ['rentabilidad-periodo', periodKey],
         queryFn: async () => {
             const fromDate = format(periodBounds.start, 'yyyy-MM-dd');
@@ -137,6 +137,8 @@ export default function RentabilityAnalysisTab({
     const allSchedules = periodData?.schedules || [];
 
     useEffect(() => {
+        // Esperar los datos del período: procesar con arreglos vacíos dejaba la vista en ceros
+        if (!periodData) return;
         if (clients.length > 0) {
             if (filterMode === 'month' && selectedMonth) {
                 loadMonthData(selectedMonth);
@@ -788,6 +790,15 @@ export default function RentabilityAnalysisTab({
 
     return (
         <div className="space-y-6">
+            {(isPeriodError || error) && (
+                <Alert className="border-rose-300 bg-rose-50">
+                    <AlertDescription className="text-rose-800 text-sm">
+                        {isPeriodError
+                            ? 'No se pudieron cargar los servicios y las horas del período. Vuelve a intentarlo en unos segundos.'
+                            : error}
+                    </AlertDescription>
+                </Alert>
+            )}
             <Card className="shadow-xl border border-slate-200/60 bg-white/80 backdrop-blur-sm">
                 <CardContent className="p-8">
                     <div className="mb-6">
