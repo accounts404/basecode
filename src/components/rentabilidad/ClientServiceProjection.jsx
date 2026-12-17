@@ -82,6 +82,11 @@ export default function ClientServiceProjection({ services, client, includeSuper
     const missingPerService = avgNet < 0 && avgServicesPerMonth > 0 ? missingPerMonth / avgServicesPerMonth : null;
     const increasePct = avgNet < 0 && avgIncome > 0 ? (missingPerMonth / avgIncome) * 100 : null;
 
+    // Lo que el cliente realmente paga: el precio con GST
+    const gstType = client?.gst_type || 'inclusive';
+    const showGst = gstType !== 'no_tax';
+    const withGst = (base) => (gstType === 'no_tax' ? base : base * 1.1);
+
     return (
         <div className="space-y-2">
             {/* Resumen siempre visible */}
@@ -192,6 +197,9 @@ export default function ClientServiceProjection({ services, client, includeSuper
                             <div className="px-4 py-3">
                                 <p className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">Equilibrio</p>
                                 <p className="text-lg font-bold text-slate-900">{money(avgCost)}</p>
+                                {showGst && (
+                                    <p className="text-xs font-semibold text-slate-600">con GST {money(withGst(avgCost))}</p>
+                                )}
                                 <p className="text-[11px] text-slate-500">
                                     costo real (laboral + fijo{includeSuper ? ' + super' : ''})
                                 </p>
@@ -199,11 +207,17 @@ export default function ClientServiceProjection({ services, client, includeSuper
                             <div className="px-4 py-3">
                                 <p className="text-[11px] uppercase tracking-wide text-blue-700 font-semibold">Con 10% de margen</p>
                                 <p className="text-lg font-bold text-blue-800">{money(price10)}</p>
+                                {showGst && (
+                                    <p className="text-sm font-bold text-blue-900">con GST {money(withGst(price10))}</p>
+                                )}
                                 <p className="text-[11px] text-slate-500">precio objetivo</p>
                             </div>
                             <div className="px-4 py-3">
                                 <p className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">Hoy cobras</p>
                                 <p className={`text-lg font-bold ${gapEq > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{money(avgBilled)}</p>
+                                {showGst && (
+                                    <p className="text-xs font-semibold text-slate-600">con GST {money(withGst(avgBilled))}</p>
+                                )}
                                 <p className={`text-[11px] font-semibold ${gap10 > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
                                     {gap10 > 0
                                         ? `faltan ${money(gap10)}${gap10Pct !== null ? ` (+${gap10Pct.toFixed(1)}%)` : ''}`
