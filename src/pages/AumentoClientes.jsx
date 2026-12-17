@@ -19,6 +19,7 @@ import { Calendar as CalendarPicker } from "@/components/ui/calendar";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useNavigate } from 'react-router-dom';
 import { createPageUrl } from '@/utils';
+import { classifyWorkEntry } from '@/lib/rentabilidadData';
 
 const extractDateOnly = (isoString) => {
   if (!isoString) return null;
@@ -178,6 +179,9 @@ export default function AumentoClientesPage() {
         return endOfMonth(subMonths(today, 1));
     });
 
+    // El mes en curso todavía no está cerrado: los servicios y los gastos fijos pueden estar incompletos
+    const includesCurrentMonth = endDate >= startOfMonth(new Date());
+
     const loadAllRecords = async (entity, sortField = '-created_date') => {
         const BATCH_SIZE = 5000;
         let allRecords = [];
@@ -283,10 +287,14 @@ export default function AumentoClientesPage() {
             cumulativeIncomeDetailMap.set(clientId, mergeRevenueBreakdowns(currentClientCumulativeBreakdown, netBreakdownForService));
         });
 
+        // Solo trabajo de clientes: supervisión, entrenamiento y clientes operativos
+        // se reparten como gasto fijo (mismo criterio que la página de Rentabilidad).
         const cumulativeWorkEntries = allWorkEntries.filter(entry => {
-            return isDateInRange(entry.work_date, startDate, endDate) && 
-                   entry.client_id !== trainingClientId &&
-                   clientMap.has(entry.client_id);
+            if (!isDateInRange(entry.work_date, startDate, endDate)) return false;
+            if (entry.client_id === trainingClientId) return false;
+            const client = clientMap.get(entry.client_id);
+            if (!client) return false;
+            return classifyWorkEntry(entry, client) === 'cliente';
         });
 
         const clientServiceDates = new Map();
@@ -303,12 +311,18 @@ export default function AumentoClientesPage() {
             }
         });
 
+        // Entrenamiento, supervisión y clientes operativos: costos que no se cargan a
+        // ningún cliente y se reparten entre las horas trabajadas de los clientes.
+        const allClientsMap = new Map(clients.map(c => [c.id, c]));
         let cumulativeTrainingAmount = 0;
+        let cumulativeSupervisionAmount = 0;
+        let cumulativeOperationalAmount = 0;
         allWorkEntries.forEach(entry => {
-            if (entry.client_id === trainingClientId && 
-                isDateInRange(entry.work_date, startDate, endDate)) {
-                cumulativeTrainingAmount += entry.total_amount || 0;
-            }
+            if (!isDateInRange(entry.work_date, startDate, endDate)) return;
+            const kind = classifyWorkEntry(entry, allClientsMap.get(entry.client_id));
+            if (kind === 'entrenamiento') cumulativeTrainingAmount += entry.total_amount || 0;
+            else if (kind === 'supervision') cumulativeSupervisionAmount += entry.total_amount || 0;
+            else if (kind === 'operativo') cumulativeOperationalAmount += entry.total_amount || 0;
         });
 
         const cumulativeClientProfitability = cumulativeWorkEntries.reduce((acc, entry) => {
@@ -374,7 +388,8 @@ export default function AumentoClientesPage() {
             return fc.period >= startPeriod && fc.period <= endPeriod;
         }).reduce((sum, fc) => sum + (fc.amount || 0), 0);
 
-        const totalFixedCostsWithTraining = totalCumulativeFixedCosts + cumulativeTrainingAmount;
+        const totalFixedCostsWithTraining = totalCumulativeFixedCosts + cumulativeTrainingAmount +
+            cumulativeSupervisionAmount + cumulativeOperationalAmount;
         const overallCumulativeTotalHours = cumulativeWorkEntries.reduce((sum, entry) => sum + (entry.hours || 0), 0);
         const cumulativeFixedCostPerHourOverall = overallCumulativeTotalHours > 0 ? 
             totalFixedCostsWithTraining / overallCumulativeTotalHours : 0;
@@ -410,6 +425,7 @@ export default function AumentoClientesPage() {
             return {
                 ...data,
                 serviceCount,
+                invoicedAvgPrice: serviceCount > 0 ? data.totalIncome / serviceCount : 0,
                 margin,
                 distributedFixedCost,
                 realMargin,
@@ -681,12 +697,21 @@ export default function AumentoClientesPage() {
                             </div>
 
                             <div className="flex items-end">
-                                <Alert className="border-blue-200 bg-blue-50/50">
-                                    <AlertCircle className="h-5 w-5 text-blue-600" />
-                                    <AlertDescription className="text-blue-800 text-sm">
-                                        <strong>Nota:</strong> Solo se muestran clientes por debajo del objetivo de rentabilidad. Ajusta el período para excluir meses con gastos incompletos.
-                                    </AlertDescription>
-                                </Alert>
+                                {includesCurrentMonth ? (
+                                    <Alert className="border-amber-300 bg-amber-50">
+                                        <AlertCircle className="h-5 w-5 text-amber-600" />
+                                        <AlertDescription className="text-amber-800 text-sm">
+                                            <strong>Atención:</strong> el período incluye {format(new Date(), "MMMM 'de' yyyy", { locale: es })}, que todavía no está cerrado. Los servicios sin facturar y los gastos fijos del mes pueden estar incompletos. Para el análisis definitivo usa hasta {format(endOfMonth(subMonths(new Date(), 1)), "MMMM 'de' yyyy", { locale: es })}.
+                                        </AlertDescription>
+                                    </Alert>
+                                ) : (
+                                    <Alert className="border-blue-200 bg-blue-50/50">
+                                        <AlertCircle className="h-5 w-5 text-blue-600" />
+                                        <AlertDescription className="text-blue-800 text-sm">
+                                            <strong>Nota:</strong> Solo se muestran clientes por debajo del objetivo de rentabilidad. El período no incluye el mes en curso.
+                                        </AlertDescription>
+                                    </Alert>
+                                )}
                             </div>
                         </div>
                     </CardContent>
@@ -847,6 +872,9 @@ export default function AumentoClientesPage() {
                                                                 con GST: ${calculateGST(client.currentServicePrice || 0, client.gstType).total.toFixed(2)}
                                                             </div>
                                                         )}
+                                                        <div className="text-xs text-slate-500">
+                                                            facturado prom.: ${client.invoicedAvgPrice.toFixed(2)}
+                                                        </div>
                                                     </div>
                                                 </TableCell>
                                                 <TableCell className="text-right font-bold text-emerald-700 bg-emerald-50 text-lg">
